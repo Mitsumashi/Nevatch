@@ -3,6 +3,15 @@
 The version lives in `VERSION`; both programs and the server read it from there. To release: raise it here and in
 `VERSION`, then run `release.cmd`. Updates reach everyone by file hash, so the number is for people, not the updater.
 
+## 1.5.4 — 2026-11-09
+
+**Nevatch Server**
+- A friendlier web console: a logo, an icon for each section, rounder cards, and a round badge with each person's
+  first letter that shows whether they're online. Steps still to do in the setup checklist stand out in amber, and
+  the lag verdicts ("All good.") are coloured labels.
+
+The friend's app and the Android app are the same as in 1.5.3.
+
 ## 1.5.3 — 2026-11-07
 
 **Nevatch for Android** (new)
