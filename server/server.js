@@ -52,8 +52,10 @@ const VERSION = (() => {
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const ACTIVE_MS = 60 * 1000;
 const STATS_EVERY_MS = 10 * 1000;
-const PING_GONE_MS = 15 * 1000; // Nevatch pings once a second while connected; this long without one means it disconnected
-const PINGER_MS = 5 * 60 * 1000; // someone whose Nevatch pinged this recently is judged by its pings alone
+// Nevatch pings once a second while connected; this long without one, and with no traffic either, means it
+// disconnected. A lost ping costs 3 s on Nevatch's side and reopening the connection after it up to 10 s,
+// so a shaky link needs room for one failed round and its retry before it counts as gone.
+const PING_GONE_MS = 25 * 1000;
 
 // ---------- state (data/state.json) ----------
 
@@ -227,8 +229,8 @@ async function pollStats() {
 
 // ---------- who's connected ----------
 // Nevatch (1.6 and newer) pings this server through the VPN once a second while it's connected (see /ping below),
-// so when the pings stop, that person has disconnected. Phone apps and older versions don't ping; for them,
-// traffic in the last minute counts as connected.
+// so when the pings stop and no traffic follows, that person has disconnected. Phone apps and older versions
+// don't ping; for them, traffic in the last minute counts as connected.
 
 const lastPing = new Map(); // id -> time of their last ping
 const connectedSince = new Map(); // id -> since when they're connected
@@ -237,7 +239,9 @@ let connectedLine = '';
 function isConnected(user, now) {
   if (!user.enabled) return false;
   const pinged = lastPing.get(user.id);
-  if (pinged && now - pinged < PINGER_MS) return now - pinged < PING_GONE_MS;
+  if (pinged && now - pinged < PING_GONE_MS) return true;
+  // Traffic counts as well, even for someone whose Nevatch pings: a shaky connection can lose several pings in a
+  // row while Xray keeps carrying their data, and calling that a disconnect fills the log with drops nobody felt.
   return !!user.lastActive && now - Date.parse(user.lastActive) < ACTIVE_MS;
 }
 
