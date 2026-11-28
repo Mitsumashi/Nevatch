@@ -3,13 +3,16 @@
 The version lives in `VERSION`; both programs and the server read it from there. To release: raise it here and in
 `VERSION`, then run `release.cmd`. Updates reach everyone by file hash, so the number is for people, not the updater.
 
-## Unreleased
+## 1.5.5 — 2026-11-28
 
 **Nevatch Server**
 - No more crashes on Podman: the lag check's ping was refused there (no `NET_RAW` permission by default), and that
   took the whole server down every few minutes, logging everyone out of the console and dropping VPN connections.
   A ping or Xray command that can't run now just counts as no answer. The Docker package also asks for `NET_RAW`,
   so the lag numbers work on Podman too.
+- Someone on a poor connection no longer fills the log with "connected" and "disconnected" over and over. A few
+  lost pings in a row counted as a disconnect even while Xray kept carrying their traffic; now traffic counts as
+  well, and the server waits 25 seconds without any sign of life instead of 15.
 
 ## 1.5.4 — 2026-11-09
 
