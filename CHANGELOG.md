@@ -3,6 +3,14 @@
 The version lives in `VERSION`; both programs and the server read it from there. To release: raise it here and in
 `VERSION`, then run `release.cmd`. Updates reach everyone by file hash, so the number is for people, not the updater.
 
+## Unreleased
+
+**Nevatch Server**
+- No more crashes on Podman: the lag check's ping was refused there (no `NET_RAW` permission by default), and that
+  took the whole server down every few minutes, logging everyone out of the console and dropping VPN connections.
+  A ping or Xray command that can't run now just counts as no answer. The Docker package also asks for `NET_RAW`,
+  so the lag numbers work on Podman too.
+
 ## 1.5.4 — 2026-11-09
 
 **Nevatch Server**

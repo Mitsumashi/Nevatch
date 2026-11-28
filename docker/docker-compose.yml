@@ -9,6 +9,9 @@ services:
     restart: unless-stopped
     # A small init as PID 1: passes stop signals on to Node and cleans up finished ping/xray child processes.
     init: true
+    # Lets the lag check use ping. Docker allows this by default, Podman doesn't, so it's asked for here.
+    cap_add:
+      - NET_RAW
     # Every VPN connection uses a few open files (more with the speed limit on); the default 1024 can run out.
     ulimits:
       nofile:

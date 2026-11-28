@@ -58,7 +58,7 @@ function createLagMonitor(log) {
   }
 
   function ensureRunning() {
-    if (!timer) timer = setInterval(checkSelf, SELF_EVERY_MS);
+    if (!timer) timer = setInterval(() => checkSelf().catch(() => {}), SELF_EVERY_MS);
   }
 
   async function checkSelf() {
@@ -86,8 +86,15 @@ function createLagMonitor(log) {
 }
 
 function run(cmd, args) {
-  return new Promise(resolve =>
-    execFile(cmd, args, { timeout: 4000, windowsHide: true }, (err, stdout) => resolve(String(stdout || ''))));
+  return new Promise(resolve => {
+    // Some failures throw instead of reaching the callback, such as EPERM for ping in a container without the NET_RAW
+    // permission (Podman's default). Counted as no answer, so a lag check can never take the server down.
+    try {
+      execFile(cmd, args, { timeout: 4000, windowsHide: true }, (err, stdout) => resolve(String(stdout || '')));
+    } catch {
+      resolve('');
+    }
+  });
 }
 
 // Uses the system's ping (Node can't send pings itself). Reads "time=12ms", "time<1ms", "tijd=12 ms", "time=12.3 ms".

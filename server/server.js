@@ -192,7 +192,12 @@ function restartXray() {
 
 function runXray(args) {
   return new Promise(resolve => {
-    execFile(XRAY_BIN, args, { timeout: 8000, windowsHide: true }, (err, stdout) => resolve({ err, stdout }));
+    // Some failures (EPERM, for one) throw instead of reaching the callback; hand them back like any other error.
+    try {
+      execFile(XRAY_BIN, args, { timeout: 8000, windowsHide: true }, (err, stdout) => resolve({ err, stdout }));
+    } catch (err) {
+      resolve({ err, stdout: '' });
+    }
   });
 }
 
