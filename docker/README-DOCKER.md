@@ -38,6 +38,34 @@ Each person gets their own key, so you can disable or remove one person without 
 - **Console from outside your home:** don't. Use a VPN into your home network, or set `CONSOLE_BIND=127.0.0.1` and
   an SSH tunnel.
 
+## Running it with Podman
+
+Podman runs this the same way, with three differences worth knowing before you start:
+
+- **Compose.** `podman compose up -d --build` works (it hands the job to Docker Compose), as does
+  `podman-compose`. Cockpit's Podman page can't do it: it has no Compose support and won't build an image from a
+  Dockerfile, so use Cockpit's *Terminal* page for the build and its *Files* page to get the package there.
+- **Rootless Podman and port 443.** Rootless Podman can't bind a port below 1024, and `VPN_PORT` is usually 443.
+  Either run it as root, or let everyone use the port:
+  `echo 'net.ipv4.ip_unprivileged_port_start=443' | sudo tee /etc/sysctl.d/99-nevatch.conf && sudo sysctl --system`
+- **Your friends' addresses.** The speed limit counts per internet address, so it needs the real one. Podman 5's
+  default `pasta` network keeps it; the older `slirp4netns` makes everyone look like one address, and they would
+  then share a single limit. Check with `podman info --format '{{.Host.NetworkBackend}}'`.
+
+The `cap_add: NET_RAW` in `docker-compose.yml` is there for Podman too: Docker grants it by default, Podman
+doesn't, and the lag card's ping needs it.
+
+### "dns request got empty response" in the system log
+
+`aardvark-dns` is Podman's DNS for container networks, and it writes this warning whenever a lookup comes back
+empty — most often a perfectly normal query for an address type the name doesn't have. A handful an hour is noise.
+Many a second, with lookups actually failing inside the container, is a real fault. To tell the two apart:
+
+    podman exec nevatch getent hosts github.com
+    journalctl --since '1 hour ago' -t aardvark-dns | wc -l
+
+An address back from the first and a low count from the second mean there is nothing wrong.
+
 ## Updating
 
 Unzip the new package over this folder (`.env` and `data/` stay), then `docker compose up -d --build`.
