@@ -3,7 +3,7 @@
 The version lives in `VERSION`; both programs and the server read it from there. To release: raise it here and in
 `VERSION`, then run `release.cmd`. Updates reach everyone by file hash, so the number is for people, not the updater.
 
-## Unreleased
+## 1.5.6 — 2026-12-01
 
 **Nevatch** and **Nevatch for Android**
 - *Block ads*: a switch (in *Settings* on Windows, on the main screen on Android) that stops most ads and trackers
@@ -15,6 +15,9 @@ The version lives in `VERSION`; both programs and the server read it from there.
 **Building**
 - `node server/setup.js` makes the ad list `shared/adblock/ads.dat` (27 KB, cut out of the geosite.dat in the Xray
   release). It's kept in git because the Android build uses it too; delete it and run setup again to refresh it.
+
+The server is the same as in 1.5.5. Nevatch for Windows updates itself the next time it connects; on Android,
+install `Nevatch-Android-1.5.6.apk` over the old app.
 
 ## 1.5.5 — 2026-11-28
 

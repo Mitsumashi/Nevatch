@@ -61,7 +61,7 @@ asset and copied next to Xray's files when the VPN starts. `node server/setup.js
 2. Add a person at http://localhost:18088 and copy their key.
 3. Install and open the key in the app:
    ```bat
-   adb install -r android\dist\Nevatch-1.5.3.apk
+   adb install -r android\dist\Nevatch-1.5.6.apk
    adb shell "am start -a android.intent.action.VIEW -d 'vless://…paste the key…' com.nevatch.app"
    ```
 4. Tap **Connect** and accept Android's VPN prompt. The server's console shows the person as connected.

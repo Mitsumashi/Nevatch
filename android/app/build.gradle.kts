@@ -3,8 +3,8 @@ plugins {
 }
 
 // One version for the app; the APK is named after it (dist/Nevatch-<version>.apk).
-val nevatchVersion = "1.5.3"
-val nevatchVersionCode = 3
+val nevatchVersion = "1.5.6"
+val nevatchVersionCode = 4
 
 android {
     namespace = "com.nevatch.app"
