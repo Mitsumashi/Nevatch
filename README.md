@@ -159,10 +159,11 @@ node setup.js
 | --- | --- |
 | `node server.js` | Runs the server in a console window |
 | `server\launcher\build.cmd` | Builds the server window (`Nevatch Server.exe`) |
-| `server\publish-update.cmd` | Rebuilds the friend's app; everyone updates to it |
+| `server\publish-update.cmd` | Rebuilds the friend's app; everyone is offered it as an update |
 | `release.cmd` | Builds the release files into `release\<version>\` (the server .exe gets Node.js packed inside) |
 
 To make a release: raise the number in `VERSION`, add a note to `CHANGELOG.md`, and run `release.cmd`.
+`node docs/make-pdfs.js` remakes the PDFs in `docs` from the Markdown guides (it needs Edge or Chrome).
 
 **Keep `server/data/` private.** It holds your server's keys and your list of people. It's never added to git.
 
