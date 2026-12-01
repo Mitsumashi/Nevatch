@@ -4,7 +4,7 @@ The version lives in `VERSION`; both programs and the server read it from there.
 `VERSION`, then run `release.cmd`. Nevatch.exe updates by file hash; the Android app by version (its versionCode
 comes from `VERSION`), so raise the number whenever the Android app changes.
 
-## Unreleased
+## 1.5.7 — 2026-12-01
 
 **Nevatch for Android**
 - Updates from your server, like on Windows: once when it connects after the app starts, then once a day while it
@@ -27,6 +27,10 @@ comes from `VERSION`), so raise the number whenever the Android app changes.
 - The Android build takes its version from `VERSION` (versionCode 1.5.7 → 10507) and copies the APK with its version
   to `client/dist/`, where the server offers it: building it publishes it, like `client\build.cmd` for Nevatch.exe.
   `release.cmd` builds it too and puts it in `release\<version>\`.
+
+Update the server so it offers the APK (Windows: the new `Nevatch-Server-1.5.7.exe`; Docker/Podman: unzip the new
+package and rebuild). Nevatch for Windows updates itself the next time it starts and connects. On Android, install
+`Nevatch-Android-1.5.7.apk` by hand this once; later versions arrive through the server.
 
 ## 1.5.6 — 2026-12-01
 

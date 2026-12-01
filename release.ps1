@@ -27,7 +27,8 @@ if (-not $PackOnly) {
   & cmd /c "`"$root\client\build.cmd`""
   if ($LASTEXITCODE -ne 0) { throw 'Building Nevatch.exe failed.' }
   Write-Host '  Building the Android app (publishes it to everyone)...'
-  & cmd /c "cd /d `"$root\android`" && gradlew.bat assembleDebug --console=plain -q"
+  Push-Location (Join-Path $root 'android')
+  try { & .\gradlew.bat assembleDebug --console=plain -q } finally { Pop-Location }
   if ($LASTEXITCODE -ne 0) { throw 'Building the Android app failed.' }
 }
 $client = Join-Path $root 'client\dist\Nevatch.exe'
