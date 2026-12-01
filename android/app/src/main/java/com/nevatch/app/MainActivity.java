@@ -169,6 +169,11 @@ public class MainActivity extends Activity {
         links.addView(checkUpdates);
         col.addView(links);
 
+        // Which Nevatch this is, so after an update it's easy to see it worked.
+        TextView version = text("Version " + Updates.ownVersionName(this), 12, COLOR_MUTED, false);
+        version.setPadding(0, dp(2), 0, 0);
+        col.addView(version);
+
         FrameLayout root = new FrameLayout(this);
         root.addView(col);
         // Android 15+ draws apps under the status and navigation bars; keep the content clear of them.

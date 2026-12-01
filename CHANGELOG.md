@@ -4,6 +4,17 @@ The version lives in `VERSION`; both programs and the server read it from there.
 `VERSION`, then run `release.cmd`. Nevatch.exe updates by file hash; the Android app by version (its versionCode
 comes from `VERSION`), so raise the number whenever the Android app changes.
 
+## 1.6.0 — 2026-12-01
+
+Collects the 1.5.x work (Block ads, updates from your server for Windows and Android) into one release.
+
+**Nevatch for Android**
+- The screen shows which version you have (*Version 1.6.0*, at the bottom), so after an update it's easy to see
+  it worked. Nevatch for Windows already shows it in *Settings* and says *Nevatch was updated* after an update.
+
+Update the server to 1.6.0 and everyone is offered it the next time they start Nevatch (or with *Check for
+updates*). Friends on 1.5.7 or 1.5.8 download it the old way, so on a slow link it can take a few minutes.
+
 ## 1.5.9 — 2026-12-01
 
 **Nevatch** and **Nevatch for Android**
