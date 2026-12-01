@@ -70,8 +70,7 @@ An address back from the first and a low count from the second mean there is not
 
 Unzip the new package over this folder (`.env` and `data/` stay), then `docker compose up -d --build`
 (or `podman compose up -d --build`).
-Everyone's Nevatch updates itself to the Nevatch.exe inside the package when it next starts and connects, or within
-a day while it stays connected. The Android app does the same check and offers the APK inside the package
-(*Install update*, one tap to confirm).
+Everyone's Nevatch (Windows and Android) sees the new version the next time it starts and connects, or when they
+click *Check for updates*, and installs it when they click *Install*.
 
 Useful commands: `docker compose logs -f` (server log), `docker compose restart`, `docker compose down`.

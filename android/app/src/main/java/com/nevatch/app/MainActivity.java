@@ -40,7 +40,8 @@ public class MainActivity extends Activity {
     private static final int COLOR_GREEN = 0xFF1DB954;
     private static final int COLOR_DARK = 0xFF3A4452;
 
-    private TextView serverName, status, detail, changeKey;
+    private TextView serverName, status, detail, changeKey, updateStatus;
+    private LinearLayout links;
     private ImageView shield;
     private Button mainButton, scanButton, updateButton;
     private LinearLayout adsRow;
@@ -118,7 +119,7 @@ public class MainActivity extends Activity {
         style(scanButton, Color.WHITE, COLOR_BLUE, true);
         scanButton.setOnClickListener(v -> scan());
 
-        // Shown when the server had a newer Nevatch and it's downloaded (Updates).
+        // Shown when the server has a newer Nevatch (Updates); tapping it downloads and installs it.
         updateButton = bigButton();
         LinearLayout.LayoutParams ub = new LinearLayout.LayoutParams(dp(260), dp(62));
         ub.topMargin = dp(14);
@@ -147,10 +148,26 @@ public class MainActivity extends Activity {
         ap.bottomMargin = dp(8);
         col.addView(adsRow, ap);
 
+        // What Check for updates found ("Nevatch is up to date (1.5.8)."), when there's something to say.
+        updateStatus = text("", 13, COLOR_MUTED, false);
+        updateStatus.setPadding(dp(16), dp(4), dp(16), 0);
+        col.addView(updateStatus);
+
+        links = new LinearLayout(this);
+        links.setOrientation(LinearLayout.HORIZONTAL);
+        links.setGravity(Gravity.CENTER);
         changeKey = text("Change key", 15, COLOR_BLUE, false);
         changeKey.setPadding(dp(16), dp(12), dp(16), dp(4));
         changeKey.setOnClickListener(v -> askChangeKey());
-        col.addView(changeKey);
+        links.addView(changeKey);
+        TextView dot = text("·", 15, COLOR_MUTED, false);
+        dot.setPadding(0, dp(12), 0, dp(4)); // the same as the links beside it, so it sits on their line
+        links.addView(dot);
+        TextView checkUpdates = text("Check for updates", 15, COLOR_BLUE, false);
+        checkUpdates.setPadding(dp(16), dp(12), dp(16), dp(4));
+        checkUpdates.setOnClickListener(v -> Updates.checkNow(this));
+        links.addView(checkUpdates);
+        col.addView(links);
 
         FrameLayout root = new FrameLayout(this);
         root.addView(col);
@@ -182,18 +199,23 @@ public class MainActivity extends Activity {
             mainButton.setText("Paste key");
             style(mainButton, COLOR_BLUE, Color.WHITE, false);
             scanButton.setVisibility(View.VISIBLE);
-            changeKey.setVisibility(View.GONE);
+            links.setVisibility(View.GONE);
             adsRow.setVisibility(View.GONE);
             updateButton.setVisibility(View.GONE);
+            updateStatus.setVisibility(View.GONE);
             return;
         }
 
-        String update = Updates.readyVersion(this);
+        Updates.Offer update = Updates.offer();
         updateButton.setVisibility(update == null ? View.GONE : View.VISIBLE);
-        if (update != null) updateButton.setText("Install update " + update);
+        if (update != null) updateButton.setText("Install update " + update.version);
+        updateButton.setEnabled(!Updates.busy());
+        String updateNote = Updates.status();
+        updateStatus.setText(updateNote == null ? "" : updateNote);
+        updateStatus.setVisibility(updateNote == null ? View.GONE : View.VISIBLE);
         serverName.setText(key.displayName());
         scanButton.setVisibility(View.GONE);
-        changeKey.setVisibility(View.VISIBLE);
+        links.setVisibility(View.VISIBLE);
         adsRow.setVisibility(View.VISIBLE);
         switch (st) {
             case ON:

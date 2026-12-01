@@ -350,8 +350,9 @@ function buildPackage(user) {
 
 // ---------- updates ----------
 // Nevatch asks http://update.nevatch/check through the tunnel (see lib/xray.js) and compares the answer with
-// its own SHA-256 (without the key at its end). If they differ it fetches /download and replaces itself.
-// So rebuilding client/dist/Nevatch.exe (client\build.cmd) updates everyone.
+// its own SHA-256 (without the key at its end), once after it starts and when they click Check for updates.
+// If they differ it offers the update, and fetches /download and replaces itself when they click Install.
+// So rebuilding client/dist/Nevatch.exe (client\build.cmd) offers it to everyone.
 
 let clientHash = { mtime: 0, size: 0, sha256: '' };
 function currentClientHash() {
@@ -363,8 +364,9 @@ function currentClientHash() {
   return clientHash.sha256;
 }
 
-// The Android app asks /android/check (once when it connects, then daily) and downloads /android/download when the
-// versionCode is higher than its own. Android installs it after the person confirms. No key goes inside: the app
+// The Android app asks /android/check (once when it connects after starting, and with its Check for updates button)
+// and downloads /android/download when the versionCode is higher than its own and the person taps Install.
+// Android installs it after they confirm. No key goes inside: the app
 // keeps the one it has.
 let apkInfo = { mtime: 0, size: 0, info: null };
 function currentApkInfo() {
@@ -416,7 +418,8 @@ const updates = http.createServer((req, res) => {
       throw new BadRequest('not found');
     }
     if (!user || !fs.existsSync(CLIENT_EXE)) throw new BadRequest('not found');
-    if (url.pathname === '/check') return json(res, 200, { sha256: currentClientHash() });
+    // version: the release this server comes from, which is the Nevatch.exe it carries (shown as "Nevatch 1.5.8 is available").
+    if (url.pathname === '/check') return json(res, 200, { sha256: currentClientHash(), ...(VERSION ? { version: VERSION } : {}) });
     if (url.pathname === '/download') {
       const exe = buildPackage(user);
       log(`Sending the latest Nevatch to ${user.name}.`);

@@ -130,6 +130,7 @@ public class NevatchVpnService extends VpnService {
     private void stopEverything() {
         synchronized (lock) {
             running = false;
+            Updates.disconnected();
             if (worker != null) worker.interrupt();
             worker = null;
             if (core != null) {
@@ -222,11 +223,11 @@ public class NevatchVpnService extends VpnService {
                 if (s == null) s = openTunnel(socksPort);
                 if (!ping(s, query)) { closeQuietly(s); s = null; }
                 lastAnswer = SystemClock.elapsedRealtime();
-                // Once after the app starts, then daily: does the server have a newer Nevatch for Android?
-                Updates.maybeCheck(this, socksPort, id);
                 if (state != State.ON && running) {
                     setState(State.ON, "");
                     updateNotification("Connected");
+                    // Check for updates can reach the server now; the first time after the app starts, it asks itself.
+                    Updates.connected(this, socksPort, id);
                 }
             } catch (IOException e) {
                 closeQuietly(s);

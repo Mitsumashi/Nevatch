@@ -41,10 +41,10 @@ The version comes from `../VERSION`, the same as the Windows programs; the versi
 The build also copies the APK to `client\dist\Nevatch-Android.apk`, with `Nevatch-Android.json` (its version) next
 to it. That's what the server offers the phones as their update, so **building it publishes it**.
 
-**Updates:** once when it connects after the app starts, then once a day while it stays connected, the app asks
-`http://update.nevatch/android/check` through the VPN. When the server's versionCode is higher, it downloads
-`/android/download` into its cache, checks the SHA-256, and shows **Install update** plus a notification. Tapping it
-installs through Android's `PackageInstaller`, which always asks the person to confirm (and the first time, to allow
+**Updates:** once when it connects after the app starts, and when the person taps **Check for updates**, the app
+asks `http://update.nevatch/android/check` through the VPN. When the server's versionCode is higher, it shows
+**Install update 1.5.8** (plus a notification after the startup check). Tapping it downloads `/android/download`
+into its cache, checks the SHA-256, and installs through Android's `PackageInstaller`, which always asks the person to confirm (and the first time, to allow
 Nevatch to install apps). After the update, `InstallResult` connects the VPN again if it was on. See `Updates.java`.
 
 **Debug key and updates:** Android only installs an update over an existing app when both are signed with the same key.

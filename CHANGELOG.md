@@ -4,6 +4,21 @@ The version lives in `VERSION`; both programs and the server read it from there.
 `VERSION`, then run `release.cmd`. Nevatch.exe updates by file hash; the Android app by version (its versionCode
 comes from `VERSION`), so raise the number whenever the Android app changes.
 
+## Unreleased
+
+**Nevatch** and **Nevatch for Android**
+- Updates are offered, not pushed. Each app asks your server once when it starts and connects; after that only the
+  new **Check for updates** button asks (in *Settings* on Windows, at the bottom of the screen on Android). The
+  daily check is gone.
+- A newer version shows as *Nevatch 1.5.8 is available* with an **Install** button (Windows: in Settings, with a
+  notification after the startup check; Android: *Install update 1.5.8* and a notification). Nothing is downloaded
+  or installed until it's clicked; then Nevatch restarts into it and connects again. Windows used to install
+  updates by itself.
+- On Android the update is now downloaded only when you tap Install, so it doesn't use mobile data unasked.
+
+**Nevatch Server**
+- Says which version it offers (`version` in `update.nevatch/check`), so Nevatch can name it.
+
 ## 1.5.7 — 2026-12-01
 
 **Nevatch for Android**

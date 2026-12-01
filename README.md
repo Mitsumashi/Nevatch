@@ -88,7 +88,7 @@ Your friend clicks **Log** → **Copy log** in the app and sends you the text.
 
 - **Only give keys to people you trust.** What they do online looks like it comes from your home.
 - **Remove** cuts someone off. **Disable** pauses them.
-- **Updates** reach your friends' apps by themselves (on Android with one tap to confirm).
+- **Updates** come from your server: your friends' apps offer a new version when they start (or with *Check for updates*), and install it with one click.
 - **Less lag:** connect the server PC with a network cable instead of Wi-Fi.
 - **Speed limit** per person is in *Settings → Server settings*.
 - **Russian sites** (banks, Gosuslugi) skip the VPN, so they keep working.

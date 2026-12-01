@@ -351,23 +351,38 @@ namespace Nevatch
             }
         }
 
-        // Returns the new Nevatch.exe, or null when this one is current. Throws when the server can't be asked.
-        public static byte[] Fetch(int httpPort, string id) { return Fetch(httpPort, id, null); }
-
-        // downloading: called (on this thread) once it's clear there is a new version, before the download starts.
-        public static byte[] Fetch(int httpPort, string id, Action downloading)
+        // What the server offers when it differs from this Nevatch.exe.
+        public class Offer
         {
-            string query = "?id=" + Uri.EscapeDataString(id);
-            string answer = Encoding.UTF8.GetString(Get(Base + "check" + query, httpPort));
+            public string Sha256;
+            public string Version; // "1.5.8", or null from a server older than 1.5.8
+        }
+
+        // Asks the server; returns null when this Nevatch is the one it offers. Throws when the server can't be asked.
+        public static Offer Check(int httpPort, string id)
+        {
+            string answer = Encoding.UTF8.GetString(Get(Base + "check?id=" + Uri.EscapeDataString(id), httpPort));
             Match m = Regex.Match(answer, "\"sha256\"\\s*:\\s*\"([0-9a-f]{64})\"");
             if (!m.Success) throw new InvalidDataException("The server doesn't offer updates.");
             if (m.Groups[1].Value == OwnHash) return null;
+            Match v = Regex.Match(answer, "\"version\"\\s*:\\s*\"(\\d+\\.\\d+\\.\\d+)\"");
+            return new Offer { Sha256 = m.Groups[1].Value, Version = v.Success ? v.Groups[1].Value : null };
+        }
 
-            if (downloading != null) downloading();
-            byte[] exe = Get(Base + "download" + query, httpPort);
-            if (exe.Length < 4096 || exe[0] != 'M' || exe[1] != 'Z' || Sha256(exe, KeyStore.ProgramLength(exe)) != m.Groups[1].Value)
-                throw new InvalidDataException("The downloaded update was damaged.");
+        // Downloads the offered Nevatch.exe and checks it is the one the server described.
+        public static byte[] Download(int httpPort, string id, Offer offer)
+        {
+            byte[] exe = Get(Base + "download?id=" + Uri.EscapeDataString(id), httpPort);
+            if (exe.Length < 4096 || exe[0] != 'M' || exe[1] != 'Z' || Sha256(exe, KeyStore.ProgramLength(exe)) != offer.Sha256)
+                throw new InvalidDataException("The downloaded update was damaged (or the server got a newer one meanwhile).");
             return exe;
+        }
+
+        // Returns the new Nevatch.exe, or null when this one is current (used by --check-update).
+        public static byte[] Fetch(int httpPort, string id)
+        {
+            Offer offer = Check(httpPort, id);
+            return offer == null ? null : Download(httpPort, id, offer);
         }
 
         // A running .exe can be renamed but not overwritten: move this one aside, put the new one in its place, start it.
@@ -1956,7 +1971,6 @@ namespace Nevatch
         readonly ToolStripItem trayToggle;
         readonly ToolStripMenuItem trayServers = new ToolStripMenuItem("Server");
         readonly System.Windows.Forms.Timer logTimer = new System.Windows.Forms.Timer { Interval = 1000 };
-        readonly System.Windows.Forms.Timer updateTimer = new System.Windows.Forms.Timer { Interval = 30 * 60 * 1000 };
         readonly System.Windows.Forms.Timer aliveTimer = new System.Windows.Forms.Timer { Interval = 5000 };
         readonly System.Windows.Forms.Timer retryTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         readonly bool startMinimized, connectNow, updated;
@@ -1969,8 +1983,11 @@ namespace Nevatch
         int connection; // counts connects, so a check that finishes late knows whether it's still about this one
         DateTime lastAlive; // when the connection last proved it works
         bool checkingAlive;
-        DateTime lastUpdateCheck = DateTime.MinValue; // when the server last answered an update check
-        static readonly TimeSpan UpdateCheckEvery = TimeSpan.FromHours(24);
+        // Updates: asked once after Nevatch starts (on the first connect) and with Check for updates in Settings.
+        // A newer version is only offered; it's installed when they click Install.
+        readonly InfoCard updateCard = new InfoCard(Glyph.Refresh, "Check for updates");
+        bool checkedForUpdate; // the server answered since Nevatch started
+        Updater.Offer offer; // what the server has, when it's newer
         bool updating;
         bool poor; // connected, but the last seconds had lost answers or a high ping (orange)
         bool probing; // a reconnect try is checking whether the server answers at all, before starting Xray
@@ -2036,6 +2053,7 @@ namespace Nevatch
             blockAds.Checked = Settings.BlockAds;
             blockAds.CheckedChanged += (s, e) => SetBlockAds(blockAds.Checked);
             settings.Add(blockAds, 100);
+            settings.Add(updateCard, 100);
             settings.Add(appsCard, 110);
             var direct = new InfoCard(Glyph.Info, null);
             direct.Set("Local sites go direct",
@@ -2066,8 +2084,8 @@ namespace Nevatch
             lagPage.VisibleChanged += (s, e) => { if (lagPage.Visible) ShowLag(); };
             logPage.VisibleChanged += (s, e) => { if (logPage.Visible) logPage.SetLines(core.LogLines); };
             logTimer.Start();
-            updateTimer.Tick += (s, e) => { if (DateTime.Now - lastUpdateCheck > UpdateCheckEvery) CheckForUpdate(); };
-            updateTimer.Start();
+            updateCard.Button.Click += (s, e) => { if (offer != null) InstallUpdate(); else CheckForUpdate(true); };
+            ShowUpdate(null, null, false);
             aliveTimer.Tick += (s, e) => CheckAlive();
             aliveTimer.Start();
             retryTimer.Tick += (s, e) => RetryTick();
@@ -2406,9 +2424,9 @@ namespace Nevatch
                 Reconnected();
                 // The ping is shown live in the badge under this, so it isn't repeated here.
                 SetState(State.Connected, what + ".", false);
-                // The first connect after Nevatch starts asks the server whether it has a newer Nevatch; after that
-                // at most once a day (the timer covers long connections), not on every reconnect.
-                if (DateTime.Now - lastUpdateCheck > UpdateCheckEvery) CheckForUpdate();
+                // The first connect after Nevatch starts asks the server whether it has a newer Nevatch (it's offered,
+                // not installed); after that only Check for updates in Settings asks.
+                if (!checkedForUpdate) CheckForUpdate(false);
             }
             catch (Exception ex)
             {
@@ -2654,32 +2672,101 @@ namespace Nevatch
             StopRetrying();
         }
 
-        // Asks the connected server for a newer Nevatch; if there is one, swaps it in and restarts into it,
-        // reconnecting the same way (with administrator rights carried over for the adapter modes).
-        async void CheckForUpdate()
+        static string OwnVersion
+        {
+            get { Version v = typeof(MainForm).Assembly.GetName().Version; return v.Major + "." + v.Minor + "." + v.Build; }
+        }
+
+        // The Settings card: what's known about updates, and what its button does next.
+        void ShowUpdate(string title, string body, bool isError)
+        {
+            if (offer != null)
+            {
+                updateCard.Button.Text = "Install";
+                updateCard.Set(title ?? (offer.Version != null ? "Nevatch " + offer.Version + " is available" : "A new Nevatch is available"),
+                    body ?? "You have " + OwnVersion + ". Click Install: Nevatch restarts and connects again.", isError);
+            }
+            else
+            {
+                updateCard.Button.Text = "Check for updates";
+                updateCard.Set(title ?? "Nevatch " + OwnVersion,
+                    body ?? "Updates come from your server. Nevatch asks once when it starts; click to ask now.", isError);
+            }
+            updateCard.Button.Enabled = !updating;
+        }
+
+        // Asks the connected server whether it has a newer Nevatch, and offers it. asked: they clicked Check for updates
+        // (so they hear the answer either way); otherwise it's the check after starting, which only speaks up for an update.
+        async void CheckForUpdate(bool asked)
         {
             Server server = ServerList.Current();
-            if (updating || state != State.Connected || server == null) return;
+            if (updating) return;
+            if (state != State.Connected || server == null)
+            {
+                if (asked) ShowUpdate(null, "Connect first: updates come from your server, through the VPN.", true);
+                return;
+            }
             updating = true;
+            ShowUpdate(null, "Asking your server…", false);
             int port = core.HttpPort;
             string id = server.Key.Id;
-            bool downloading = false;
             try
             {
-                // First the whole download (checked against the server's hash), then install, then restart into it
-                // with --connect so it connects again by itself.
-                byte[] exe = await Task.Run(() => Updater.Fetch(port, id, () =>
+                offer = await Task.Run(() => Updater.Check(port, id));
+                checkedForUpdate = true;
+                updating = false;
+                if (offer == null)
                 {
-                    downloading = true;
-                    BeginInvoke((MethodInvoker)(() =>
-                    {
-                        core.Note("The server has a new version of Nevatch. Downloading it…");
-                        if (state == State.Connected) SetState(State.Connected, "Downloading the new Nevatch from your server…", false);
-                    }));
-                }));
-                // Counts as checked only once the server answered, so a failed try is repeated on the next connect.
-                lastUpdateCheck = DateTime.Now;
-                if (exe == null) return;
+                    ShowUpdate("Nevatch is up to date", "You have " + OwnVersion + ", the newest your server has.", false);
+                    return;
+                }
+                string what = offer.Version != null ? "Nevatch " + offer.Version : "A new Nevatch";
+                core.Note(what + " is available from your server.");
+                ShowUpdate(null, null, false);
+                if (asked)
+                {
+                    if (MessageBox.Show(this, what + " is available.\n\nInstall it now? Nevatch restarts and connects again.",
+                            "Nevatch", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                        InstallUpdate();
+                }
+                else
+                {
+                    Notify(what + " is available", "Open Nevatch and click Install in Settings.", ToastKind.Info, 10000);
+                }
+            }
+            catch (Exception ex)
+            {
+                core.Note("Update check: " + ex.Message);
+                updating = false;
+                // The check after starting stays quiet; the next start (or the button) tries again.
+                ShowUpdate(null, asked ? "Couldn't ask your server: " + ex.Message : null, asked);
+            }
+            finally
+            {
+                updating = false;
+            }
+        }
+
+        // Downloads the offered Nevatch (checked against the server's hash), swaps it in and restarts into it,
+        // reconnecting the same way (with administrator rights carried over for the adapter modes).
+        async void InstallUpdate()
+        {
+            Server server = ServerList.Current();
+            if (updating || offer == null) return;
+            if (state != State.Connected || server == null)
+            {
+                ShowUpdate(null, "Connect first: the update comes from your server, through the VPN.", true);
+                return;
+            }
+            updating = true;
+            ShowUpdate(null, "Downloading it from your server…", false);
+            core.Note("Downloading the new Nevatch…");
+            int port = core.HttpPort;
+            string id = server.Key.Id;
+            Updater.Offer wanted = offer;
+            try
+            {
+                byte[] exe = await Task.Run(() => Updater.Download(port, id, wanted));
                 core.Note("The new Nevatch is downloaded. Installing it and reconnecting.");
                 if (state == State.Connected) SetState(State.Connected, "Installing the new Nevatch and reconnecting…", false);
                 // Reconnect after the restart unless they pressed Disconnect while it downloaded (a dropped
@@ -2689,9 +2776,10 @@ namespace Nevatch
             }
             catch (Exception ex)
             {
-                core.Note("Update check: " + ex.Message);
-                // Stay connected on this version; the next connect (or the 6-hourly check) tries again.
-                if (downloading && state == State.Connected) SetState(State.Connected, "Connected. The update didn't download; it tries again next time.", false);
+                core.Note("Update: " + ex.Message);
+                updating = false;
+                offer = null; // ask again: the server may have something else by now
+                ShowUpdate(null, "The update didn't install: " + ex.Message + " Click to try again.", true);
             }
             finally
             {

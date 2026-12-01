@@ -11,7 +11,6 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.net.Uri;
 import android.os.Build;
-import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -33,113 +32,124 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Updates from the Nevatch server, like Nevatch.exe gets them: once when the VPN connects after the app starts, then
- * once a day while it stays connected. The server answers update.nevatch/android/check with the version it has; when
- * that's newer, the APK is downloaded through the VPN and checked against the server's SHA-256. Android always asks
- * before installing, so the app shows "Install update" (and a notification) and installs when that's tapped.
- * Android only accepts it when it's signed with the same key as the installed app (see android/README.md).
+ * Updates from the Nevatch server, like Nevatch.exe gets them: the app asks update.nevatch/android/check once when the
+ * VPN connects after the app starts, and again when the person taps Check for updates. A newer version is only offered
+ * ("Install update 1.5.8"); tapping that downloads it through the VPN, checks it against the server's SHA-256, and
+ * hands it to Android, which always asks before installing. Android only accepts it when it's signed with the same
+ * key as the installed app (see android/README.md).
  */
 final class Updates {
     private static final String TAG = NevatchVpnService.TAG;
     private static final String PREFS = "nevatch";
-    private static final String READY_CODE = "update_code", READY_VERSION = "update_version";
+    private static final String FILE_CODE = "update_code"; // the versionCode of the downloaded update.apk
     private static final String RECONNECT_AFTER = "update_reconnect";
-    private static final long DAY_MS = 24L * 60 * 60 * 1000, RETRY_MS = 60L * 60 * 1000;
     private static final int NOTIFICATION_ID = 2;
     private static final long MAX_APK = 200L * 1024 * 1024;
 
-    // elapsedRealtime of the next check; 0 = at the first chance after the app starts.
-    private static volatile long nextCheck;
+    /** What the server offers when it's newer than this app. */
+    static final class Offer {
+        final String version, sha256;
+        final int code;
+        final long size;
+        Offer(String version, int code, String sha256, long size) {
+            this.version = version; this.code = code; this.sha256 = sha256; this.size = size;
+        }
+    }
+
+    // The running VPN's local SOCKS port and key id (set by the service while connected; 0 / null otherwise).
+    private static volatile int socksPort;
+    private static volatile String keyId;
+    private static volatile boolean checkedThisRun; // asked once since the app started
+    private static volatile Offer offer;
+    private static volatile String status; // a line for the screen ("Nevatch is up to date."), or null
     private static final AtomicBoolean busy = new AtomicBoolean();
 
     private Updates() { }
 
-    /** Called about once a second while connected; starts a check in the background when one is due. */
-    static void maybeCheck(Context c, int socksPort, String id) {
-        if (SystemClock.elapsedRealtime() < nextCheck || !busy.compareAndSet(false, true)) return;
+    static Offer offer() { return offer; }
+    static String status() { return status; }
+    static boolean busy() { return busy.get(); }
+
+    /** The service, once the VPN works: remembers how to reach the server, and asks once after the app started. */
+    static void connected(Context c, int port, String id) {
+        socksPort = port;
+        keyId = id;
+        if (!checkedThisRun) check(c, false);
+    }
+
+    /** The service, when the VPN stops. */
+    static void disconnected() {
+        socksPort = 0;
+        keyId = null;
+    }
+
+    /** From the Check for updates button. */
+    static void checkNow(Context c) {
+        if (socksPort == 0 || keyId == null) {
+            setStatus("Connect first: updates come from your server, through the VPN.");
+            return;
+        }
+        check(c, true);
+    }
+
+    /** asked: they tapped the button, so they hear the answer either way; otherwise only an update is announced. */
+    private static void check(Context c, boolean asked) {
+        int port = socksPort;
+        String id = keyId;
+        if (port == 0 || id == null || !busy.compareAndSet(false, true)) return;
         Context app = c.getApplicationContext();
+        if (asked) setStatus("Asking your server…");
         new Thread(() -> {
             try {
-                check(app, socksPort, id);
-                nextCheck = SystemClock.elapsedRealtime() + DAY_MS;
+                ByteArrayOutputStream answer = new ByteArrayOutputStream();
+                get(port, "/android/check?id=" + Uri.encode(id), answer, 64 * 1024);
+                JSONObject info = new JSONObject(answer.toString("UTF-8"));
+                Offer found = new Offer(info.getString("version"), info.getInt("versionCode"),
+                    info.getString("sha256").toLowerCase(Locale.ROOT), info.getLong("size"));
+                checkedThisRun = true;
+                if (found.code <= ownVersionCode(app)) {
+                    offer = null;
+                    forgetFile(app);
+                    status = asked ? "Nevatch is up to date (" + ownVersionName(app) + ")." : null;
+                } else {
+                    offer = found;
+                    status = null;
+                    Log.i(TAG, "update check: Nevatch " + found.version + " is available");
+                    if (!asked) announce(app, found.version);
+                }
             } catch (NotOffered e) {
-                nextCheck = SystemClock.elapsedRealtime() + DAY_MS; // this server has no Android app to offer
+                checkedThisRun = true;
+                offer = null;
+                status = asked ? "Your server doesn't offer Android updates yet." : null;
             } catch (Exception e) {
                 Log.w(TAG, "update check: " + e);
-                nextCheck = SystemClock.elapsedRealtime() + RETRY_MS;
+                status = asked ? "Couldn't ask your server. Try again in a moment." : null;
             } finally {
                 busy.set(false);
+                NevatchVpnService.changed();
             }
         }, "nevatch-update").start();
+    }
+
+    private static void setStatus(String s) {
+        status = s;
+        NevatchVpnService.changed();
     }
 
     private static final class NotOffered extends IOException {
         NotOffered() { super("not offered"); }
     }
 
-    private static void check(Context c, int socksPort, String id) throws Exception {
-        String query = "?id=" + Uri.encode(id);
-        ByteArrayOutputStream answer = new ByteArrayOutputStream();
-        get(socksPort, "/android/check" + query, answer, 64 * 1024);
-        JSONObject info = new JSONObject(answer.toString("UTF-8"));
-        int code = info.getInt("versionCode");
-        String version = info.getString("version");
-        String sha256 = info.getString("sha256").toLowerCase(Locale.ROOT);
-        long size = info.getLong("size");
-        if (code <= ownVersionCode(c)) {
-            Log.i(TAG, "update check: up to date (server has " + version + ")");
-            forget(c);
-            return;
-        }
-        File apk = apkFile(c);
-        if (readyCode(c) == code && apk.length() == size && sha256(apk).equals(sha256)) {
-            announce(c, version); // downloaded before; still waiting to be installed
-            return;
-        }
-        Log.i(TAG, "update check: downloading Nevatch " + version);
-        File temp = new File(c.getCacheDir(), "update.apk.tmp");
-        try (OutputStream out = new FileOutputStream(temp)) {
-            get(socksPort, "/android/download" + query, out, Math.min(size, MAX_APK));
-        }
-        if (temp.length() != size || !sha256(temp).equals(sha256)) {
-            temp.delete();
-            throw new IOException("the downloaded update was damaged");
-        }
-        if (!temp.renameTo(apk)) throw new IOException("couldn't save the update");
-        prefs(c).edit().putInt(READY_CODE, code).putString(READY_VERSION, version).apply();
-        Log.i(TAG, "update check: Nevatch " + version + " is ready to install");
-        announce(c, version);
-    }
-
-    /** The version waiting to be installed ("1.5.7"), or null. */
-    static String readyVersion(Context c) {
-        if (readyCode(c) <= ownVersionCode(c) || !apkFile(c).isFile()) return null;
-        return prefs(c).getString(READY_VERSION, null);
-    }
-
-    /** Removes a downloaded update that is installed by now (or no longer wanted). */
-    static void cleanUp(Context c) {
-        if (readyCode(c) != 0 && readyCode(c) <= ownVersionCode(c)) forget(c);
-    }
-
-    private static void forget(Context c) {
-        apkFile(c).delete();
-        prefs(c).edit().remove(READY_CODE).remove(READY_VERSION).apply();
-        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
-        nm.cancel(NOTIFICATION_ID);
-    }
-
-    /** Tells the screen (if it's open) and puts up a notification that opens the app. */
+    /** A notification that opens the app, for the check after starting. */
     private static void announce(Context c, String version) {
-        NevatchVpnService.changed();
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
             ? new Notification.Builder(c, NevatchVpnService.CHANNEL_ID) : new Notification.Builder(c);
         PendingIntent open = PendingIntent.getActivity(c, 2, new Intent(c, MainActivity.class),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         nm.notify(NOTIFICATION_ID, b.setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Nevatch " + version + " is ready")
-            .setContentText("Tap to install the update.")
+            .setContentTitle("Nevatch " + version + " is available")
+            .setContentText("Open Nevatch and tap Install update.")
             .setContentIntent(open)
             .setAutoCancel(true)
             .build());
@@ -147,10 +157,10 @@ final class Updates {
 
     // ---------- installing ----------
 
-    /** From the screen's "Install update" button: asks Android to install the downloaded APK. */
+    /** From the screen's "Install update" button: downloads the offered version, then asks Android to install it. */
     static void install(Activity a) {
-        String version = readyVersion(a);
-        if (version == null) return;
+        Offer o = offer;
+        if (o == null || busy.get()) return;
         if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
             new AlertDialog.Builder(a)
                 .setTitle("Allow updates")
@@ -162,33 +172,78 @@ final class Updates {
                 .show();
             return;
         }
-        // The VPN stops while Android replaces the app; InstallResult connects again afterwards if it was on.
-        prefs(a).edit().putBoolean(RECONNECT_AFTER, NevatchVpnService.state() != NevatchVpnService.State.OFF).apply();
+        int port = socksPort;
+        String id = keyId;
+        File apk = apkFile(a);
+        boolean haveIt = readCode(a) == o.code && apk.length() == o.size;
+        if (!haveIt && (port == 0 || id == null)) {
+            setStatus("Connect first: the update comes from your server, through the VPN.");
+            return;
+        }
+        if (!busy.compareAndSet(false, true)) return;
         Context app = a.getApplicationContext();
+        // The VPN stops while Android replaces the app; InstallResult connects again afterwards if it was on.
+        prefs(app).edit().putBoolean(RECONNECT_AFTER, NevatchVpnService.state() != NevatchVpnService.State.OFF).apply();
+        setStatus(haveIt ? "Installing…" : "Downloading Nevatch " + o.version + "…");
         new Thread(() -> {
             try {
-                PackageInstaller installer = app.getPackageManager().getPackageInstaller();
-                PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-                params.setAppPackageName(app.getPackageName());
-                File apk = apkFile(app);
-                params.setSize(apk.length());
-                int session = installer.createSession(params);
-                try (PackageInstaller.Session s = installer.openSession(session)) {
-                    try (InputStream in = new FileInputStream(apk); OutputStream out = s.openWrite("nevatch.apk", 0, apk.length())) {
-                        byte[] buf = new byte[65536];
-                        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-                        s.fsync(out);
-                    }
-                    int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
-                    PendingIntent result = PendingIntent.getBroadcast(app, session,
-                        new Intent(app, InstallResult.class).setAction(InstallResult.ACTION_RESULT), flags);
-                    s.commit(result.getIntentSender());
-                }
+                if (!haveIt || !sha256(apk).equals(o.sha256)) download(app, port, id, o);
+                status = null;
+                commit(app, apk);
             } catch (Exception e) {
                 Log.w(TAG, "install update", e);
+                status = null;
                 InstallResult.failed(app, e.getMessage());
+            } finally {
+                busy.set(false);
+                NevatchVpnService.changed();
             }
         }, "nevatch-install").start();
+    }
+
+    private static void download(Context c, int port, String id, Offer o) throws Exception {
+        if (port == 0 || id == null) throw new IOException("connect first");
+        File temp = new File(c.getCacheDir(), "update.apk.tmp");
+        try (OutputStream out = new FileOutputStream(temp)) {
+            get(port, "/android/download?id=" + Uri.encode(id), out, Math.min(o.size, MAX_APK));
+        }
+        if (temp.length() != o.size || !sha256(temp).equals(o.sha256)) {
+            temp.delete();
+            throw new IOException("the downloaded update was damaged");
+        }
+        if (!temp.renameTo(apkFile(c))) throw new IOException("couldn't save the update");
+        prefs(c).edit().putInt(FILE_CODE, o.code).apply();
+    }
+
+    private static void commit(Context c, File apk) throws IOException {
+        PackageInstaller installer = c.getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setAppPackageName(c.getPackageName());
+        params.setSize(apk.length());
+        int session = installer.createSession(params);
+        try (PackageInstaller.Session s = installer.openSession(session)) {
+            try (InputStream in = new FileInputStream(apk); OutputStream out = s.openWrite("nevatch.apk", 0, apk.length())) {
+                byte[] buf = new byte[65536];
+                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                s.fsync(out);
+            }
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            PendingIntent result = PendingIntent.getBroadcast(c, session,
+                new Intent(c, InstallResult.class).setAction(InstallResult.ACTION_RESULT), flags);
+            s.commit(result.getIntentSender());
+        }
+    }
+
+    /** Removes a downloaded update that is installed by now. */
+    static void cleanUp(Context c) {
+        int code = readCode(c);
+        if (code != 0 && code <= ownVersionCode(c)) forgetFile(c);
+    }
+
+    private static void forgetFile(Context c) {
+        apkFile(c).delete();
+        prefs(c).edit().remove(FILE_CODE).apply();
+        ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIFICATION_ID);
     }
 
     /** After Android replaced the app: was the VPN on when the update started? (Asked once.) */
@@ -203,8 +258,8 @@ final class Updates {
     private static final Pattern CONTENT_LENGTH = Pattern.compile("Content-Length:\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
 
     /** GET http://update.nevatch<path> through the VPN into out. Throws NotOffered for a 404. */
-    private static void get(int socksPort, String path, OutputStream out, long limit) throws IOException {
-        try (Socket s = NevatchVpnService.openTunnel(socksPort)) {
+    private static void get(int port, String path, OutputStream out, long limit) throws IOException {
+        try (Socket s = NevatchVpnService.openTunnel(port)) {
             s.setSoTimeout(30_000);
             String req = "GET " + path + " HTTP/1.1\r\nHost: update.nevatch\r\nConnection: close\r\n\r\n";
             s.getOutputStream().write(req.getBytes(StandardCharsets.US_ASCII));
@@ -254,7 +309,15 @@ final class Updates {
         }
     }
 
-    private static int readyCode(Context c) { return prefs(c).getInt(READY_CODE, 0); }
+    static String ownVersionName(Context c) {
+        try {
+            return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    private static int readCode(Context c) { return prefs(c).getInt(FILE_CODE, 0); }
 
     private static File apkFile(Context c) { return new File(c.getCacheDir(), "update.apk"); }
 
