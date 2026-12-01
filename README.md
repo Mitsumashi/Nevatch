@@ -92,6 +92,7 @@ Your friend clicks **Log** → **Copy log** in the app and sends you the text.
 - **Less lag:** connect the server PC with a network cable instead of Wi-Fi.
 - **Speed limit** per person is in *Settings → Server settings*.
 - **Russian sites** (banks, Gosuslugi) skip the VPN, so they keep working.
+- **Block ads:** your friends can turn this on in the app (*Settings* on Windows, the main screen on Android). It stops most ads and trackers, but not YouTube ads. If a site or app stops working, they turn it off again.
 - **Private:** Nevatch keeps no record of which websites anyone visits. VPN users can't reach your home network, can't torrent, and can't send spam.
 
 ---
@@ -180,5 +181,6 @@ To make a release: raise the number in `VERSION`, add a note to `CHANGELOG.md`, 
 - [Xray-core](https://github.com/XTLS/Xray-core) (MPL-2.0) does the VPN work.
 - [Node.js](https://nodejs.org) (MIT) runs the server and is packed inside the Windows server.
 - [Wintun](https://www.wintun.net) provides the network adapter on Windows.
+- [domain-list-community](https://github.com/v2fly/domain-list-community) (MIT) is the ad list behind *Block ads*.
 
 Nevatch is released under the [MIT License](LICENSE).

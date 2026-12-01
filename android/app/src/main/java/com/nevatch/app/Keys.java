@@ -25,6 +25,17 @@ final class Keys {
         }
     }
 
+    private static final String BLOCK_ADS = "blockads";
+
+    /** "Block ads": ad and tracker sites (the list in ads.dat) are refused instead of loaded. Off unless turned on. */
+    static boolean blockAds(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(BLOCK_ADS, false);
+    }
+
+    static void setBlockAds(Context c, boolean on) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(BLOCK_ADS, on).apply();
+    }
+
     private static final String DEVICE_ID = "device";
 
     /** A random ID for this install (16 hex characters), so the server can tell one person's devices apart. */

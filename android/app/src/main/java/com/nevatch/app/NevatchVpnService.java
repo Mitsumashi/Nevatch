@@ -38,6 +38,8 @@ public class NevatchVpnService extends VpnService {
     static final String TAG = "Nevatch";
     static final String ACTION_CONNECT = "com.nevatch.app.CONNECT";
     static final String ACTION_DISCONNECT = "com.nevatch.app.DISCONNECT";
+    /** Start over with the current settings ("Block ads" changed); does nothing while disconnected. */
+    static final String ACTION_RECONNECT = "com.nevatch.app.RECONNECT";
 
     public enum State { OFF, CONNECTING, ON }
 
@@ -68,7 +70,7 @@ public class NevatchVpnService extends VpnService {
     private final Object lock = new Object();
     private ParcelFileDescriptor tun;
     private CoreController core;
-    private Thread worker;
+    private volatile Thread worker;
     private volatile boolean running;
 
     @Override
@@ -76,6 +78,14 @@ public class NevatchVpnService extends VpnService {
         String action = intent != null ? intent.getAction() : null;
         if (ACTION_DISCONNECT.equals(action)) {
             disconnect();
+            return START_NOT_STICKY;
+        }
+        if (ACTION_RECONNECT.equals(action)) {
+            if (running) {
+                stopEverything();
+                startInForeground("Connecting…");
+                connect();
+            }
             return START_NOT_STICKY;
         }
         // Started by the app (ACTION_CONNECT) or by Android's always-on VPN (android.net.VpnService).
@@ -161,9 +171,11 @@ public class NevatchVpnService extends VpnService {
             synchronized (lock) {
                 if (!running) { fd.close(); return; }
                 tun = fd;
+                boolean blockAds = Keys.blockAds(this);
+                if (blockAds) copyAsset("ads.dat");
                 Libv2ray.initCoreEnv(getFilesDir().getAbsolutePath(), "");
                 core = Libv2ray.newCoreController(new Callbacks());
-                core.startLoop(key.xrayConfig(socksPort), fd.getFd());
+                core.startLoop(key.xrayConfig(socksPort, blockAds), fd.getFd());
             }
         } catch (Exception e) {
             Log.e(TAG, "start", e);
@@ -172,6 +184,17 @@ public class NevatchVpnService extends VpnService {
         }
         Log.i(TAG, "Xray started for " + key.host + ":" + key.port);
         pingLoop("id=" + android.net.Uri.encode(key.id) + Keys.deviceQuery(this), socksPort);
+    }
+
+    /** Copies one of the app's assets into its files folder, where Xray looks for its data files. Small, so every time. */
+    private void copyAsset(String name) throws IOException {
+        java.io.File target = new java.io.File(getFilesDir(), name);
+        java.io.File temp = new java.io.File(getFilesDir(), name + ".tmp");
+        try (InputStream in = getAssets().open(name); OutputStream out = new java.io.FileOutputStream(temp)) {
+            byte[] buf = new byte[16384];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        }
+        if (!temp.renameTo(target)) throw new IOException("Couldn't save " + name);
     }
 
     private void fail(String why) {
@@ -187,7 +210,8 @@ public class NevatchVpnService extends VpnService {
         Log.i(TAG, "presence ping: /ping?" + query.replaceFirst("^id=[^&]*", "id=…"));
         Socket s = null;
         long lastAnswer = 0, started = SystemClock.elapsedRealtime();
-        while (running) {
+        // Also ends when a reconnect has started a newer worker, even if this one missed the moment running was false.
+        while (running && worker == Thread.currentThread()) {
             long t0 = SystemClock.elapsedRealtime();
             try {
                 if (s == null) s = openTunnel(socksPort);

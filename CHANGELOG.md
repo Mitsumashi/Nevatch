@@ -3,6 +3,19 @@
 The version lives in `VERSION`; both programs and the server read it from there. To release: raise it here and in
 `VERSION`, then run `release.cmd`. Updates reach everyone by file hash, so the number is for people, not the updater.
 
+## Unreleased
+
+**Nevatch** and **Nevatch for Android**
+- *Block ads*: a switch (in *Settings* on Windows, on the main screen on Android) that stops most ads and trackers
+  on websites and in apps. It's off unless turned on. It uses the community-kept list from Xray's own data
+  (`category-ads-all`), refusing those sites by name, so it can't stop YouTube ads, which come from the same servers
+  as the videos. If a site or app stops working, turn it off again. With *Only chosen apps* it applies to those apps
+  only and switches without reconnecting; in the other modes Nevatch reconnects for a moment.
+
+**Building**
+- `node server/setup.js` makes the ad list `shared/adblock/ads.dat` (27 KB, cut out of the geosite.dat in the Xray
+  release). It's kept in git because the Android build uses it too; delete it and run setup again to refresh it.
+
 ## 1.5.5 — 2026-11-28
 
 **Nevatch Server**

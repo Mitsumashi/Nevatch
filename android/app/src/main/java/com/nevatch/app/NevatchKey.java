@@ -115,8 +115,10 @@ public final class NevatchKey {
     /**
      * The whole phone goes through the VPN (the tun inbound, fed by Android's VpnService), like "whole PC" on Windows.
      * socksPort: a local SOCKS inbound the app uses for its presence pings (update.nevatch, answered by the server).
+     * blockAds: refuse ad and tracker sites, from ads.dat (v2fly's category-ads-all, made by server/setup.js),
+     * which the service copies next to Xray's other files. Same rule as on Windows.
      */
-    public String xrayConfig(int socksPort) {
+    public String xrayConfig(int socksPort, boolean blockAds) {
         String sniff = "{\"enabled\": true, \"destOverride\": [\"http\", \"tls\", \"quic\"], \"routeOnly\": true}";
         StringBuilder sb = new StringBuilder();
         sb.append("{\n");
@@ -149,6 +151,8 @@ public final class NevatchKey {
         sb.append("  \"routing\": {\"domainStrategy\": \"AsIs\", \"rules\": [\n");
         sb.append("    {\"inboundTag\": [\"tun\"], \"port\": \"53\", \"outboundTag\": \"dns-out\"},\n");
         sb.append("    {\"inboundTag\": [\"dns-in\"], \"outboundTag\": \"proxy\"},\n");
+        // Before the direct sites, so ads on Russian sites are refused too.
+        if (blockAds) sb.append("    {\"domain\": [\"ext:ads.dat:category-ads-all\"], \"outboundTag\": \"block\"},\n");
         sb.append("    {\"ip\": ").append(jList(LOCAL_NETS)).append(", \"outboundTag\": \"direct\"},\n");
         sb.append("    {\"domain\": ").append(jList(DIRECT_DOMAINS)).append(", \"outboundTag\": \"direct\"},\n");
         // Apps only get IPv4 addresses, but one could still use an IPv6 address it knows; refuse that

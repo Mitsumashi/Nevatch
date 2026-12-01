@@ -25,6 +25,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import com.google.zxing.integration.android.IntentIntegrator;
@@ -42,6 +43,8 @@ public class MainActivity extends Activity {
     private TextView serverName, status, detail, changeKey;
     private ImageView shield;
     private Button mainButton, scanButton;
+    private LinearLayout adsRow;
+    private Switch blockAds;
     private boolean pulsing;
     private final Runnable onStateChange = this::refresh;
 
@@ -116,6 +119,24 @@ public class MainActivity extends Activity {
 
         col.addView(space(), weight());
 
+        adsRow = new LinearLayout(this);
+        adsRow.setOrientation(LinearLayout.VERTICAL);
+        blockAds = new Switch(this);
+        blockAds.setText("Block ads");
+        blockAds.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        blockAds.setTextColor(COLOR_TEXT);
+        blockAds.setChecked(Keys.blockAds(this));
+        blockAds.setOnCheckedChangeListener((v, on) -> setBlockAds(on));
+        adsRow.addView(blockAds);
+        TextView adsNote = text("Stops most ads and trackers. YouTube ads still play. "
+            + "If an app or site stops working, turn this off.", 13, COLOR_MUTED, false);
+        adsNote.setGravity(Gravity.START);
+        adsNote.setPadding(0, dp(2), dp(56), 0);
+        adsRow.addView(adsNote);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(300), LinearLayout.LayoutParams.WRAP_CONTENT);
+        ap.bottomMargin = dp(8);
+        col.addView(adsRow, ap);
+
         changeKey = text("Change key", 15, COLOR_BLUE, false);
         changeKey.setPadding(dp(16), dp(12), dp(16), dp(4));
         changeKey.setOnClickListener(v -> askChangeKey());
@@ -152,12 +173,14 @@ public class MainActivity extends Activity {
             style(mainButton, COLOR_BLUE, Color.WHITE, false);
             scanButton.setVisibility(View.VISIBLE);
             changeKey.setVisibility(View.GONE);
+            adsRow.setVisibility(View.GONE);
             return;
         }
 
         serverName.setText(key.displayName());
         scanButton.setVisibility(View.GONE);
         changeKey.setVisibility(View.VISIBLE);
+        adsRow.setVisibility(View.VISIBLE);
         switch (st) {
             case ON:
                 setShield(R.drawable.shield_green, false);
@@ -227,6 +250,14 @@ public class MainActivity extends Activity {
             // Only for the "Connected" notification with its Disconnect button; the VPN works without it.
             requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 2);
         }
+    }
+
+    private void setBlockAds(boolean on) {
+        if (on == Keys.blockAds(this)) return;
+        Keys.setBlockAds(this, on);
+        // The running VPN uses the old setting; start it over with the new one.
+        if (NevatchVpnService.state() != NevatchVpnService.State.OFF)
+            startService(new Intent(this, NevatchVpnService.class).setAction(NevatchVpnService.ACTION_RECONNECT));
     }
 
     private void disconnect() {

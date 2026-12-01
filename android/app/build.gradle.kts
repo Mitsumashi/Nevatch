@@ -34,6 +34,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The ad list for "Block ads" (made by server/setup.js, shared with the Windows app).
+    sourceSets["main"].assets.srcDir("../../shared/adblock")
+
     packaging {
         // Xray's native library must be extracted to disk to be loaded on older Android versions.
         jniLibs { useLegacyPackaging = true }

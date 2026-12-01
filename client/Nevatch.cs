@@ -51,7 +51,7 @@ namespace Nevatch
                 Server server = ServerList.Current();
                 if (server == null) return 2;
                 string xray = EmbeddedXray.Extract();
-                File.WriteAllText(args[1], XrayConfig.Build(server.Key, 10808, 10809, Settings.Mode, AppList.Load()), new UTF8Encoding(false));
+                File.WriteAllText(args[1], XrayConfig.Build(server.Key, 10808, 10809, Settings.Mode, AppList.Load(), Settings.BlockAds), new UTF8Encoding(false));
                 File.WriteAllText(args[1] + ".xray-path", xray);
                 return 0;
             }
@@ -65,7 +65,7 @@ namespace Nevatch
                 string result;
                 try
                 {
-                    string error = server == null ? "no server" : core.Start(server.Key, VpnMode.Proxy, new List<string>());
+                    string error = server == null ? "no server" : core.Start(server.Key, VpnMode.Proxy, new List<string>(), false);
                     if (error != null) result = "error: " + error;
                     else
                     {
@@ -509,6 +509,13 @@ namespace Nevatch
             set { Set("autoconnect", value ? "1" : "0"); }
         }
 
+        // "Block ads": ad and tracker sites (the list in ads.dat) are refused instead of loaded. Off unless turned on.
+        public static bool BlockAds
+        {
+            get { return Get("blockads") == "1"; }
+            set { Set("blockads", value ? "1" : "0"); }
+        }
+
         public static VpnMode Mode
         {
             get
@@ -767,12 +774,12 @@ namespace Nevatch
         }
     }
 
-    // xray.exe and wintun.dll (the network adapter for whole-PC mode, which Xray loads from its own folder)
-    // travel inside Nevatch.exe as gzip resources and are unpacked into %LOCALAPPDATA%\Nevatch\core\<hash>\
+    // xray.exe, wintun.dll (the network adapter for whole-PC mode, which Xray loads from its own folder) and ads.dat
+    // (the ad list for "Block ads", which Xray also finds next to itself) travel inside Nevatch.exe as gzip resources and are unpacked into %LOCALAPPDATA%\Nevatch\core\<hash>\
     // so a newer Nevatch.exe brings its own copies.
     public static class EmbeddedXray
     {
-        static readonly string[] Files = { "wintun.dll", "xray.exe" };
+        static readonly string[] Files = { "wintun.dll", "ads.dat", "xray.exe" };
 
         public static string Extract()
         {
@@ -918,7 +925,7 @@ namespace Nevatch
         static readonly string[] TunDns = { "1.1.1.1", "8.8.8.8" };
 
         // apiPort: when not 0, Xray listens there (on this PC only) so its rules can be swapped while it runs.
-        public static string Build(VlessKey k, int socksPort, int httpPort, VpnMode mode, List<string> apps, int apiPort = 0)
+        public static string Build(VlessKey k, int socksPort, int httpPort, VpnMode mode, List<string> apps, bool blockAds, int apiPort = 0)
         {
             string sniff = "{\"enabled\": true, \"destOverride\": [\"http\", \"tls\"], \"routeOnly\": true}";
             var sb = new StringBuilder();
@@ -963,7 +970,7 @@ namespace Nevatch
             if (mode != VpnMode.Proxy)
                 sb.AppendLine("  \"dns\": {\"servers\": " + JList(TunDns) + ", \"queryStrategy\": \"UseIPv4\", \"tag\": \"dns-in\"},");
             sb.AppendLine("  \"routing\": {\"domainStrategy\": \"AsIs\", \"rules\": [");
-            sb.AppendLine("    " + string.Join(",\n    ", Rules(mode, apps).ToArray()));
+            sb.AppendLine("    " + string.Join(",\n    ", Rules(mode, apps, blockAds).ToArray()));
             sb.AppendLine("  ]}");
             sb.AppendLine("}");
             return sb.ToString();
@@ -981,12 +988,16 @@ namespace Nevatch
         }
 
         // The connected rules on their own, for swapping them into a running Xray.
-        public static string OnRules(VpnMode mode, List<string> apps)
+        public static string OnRules(VpnMode mode, List<string> apps, bool blockAds)
         {
-            return "{\"routing\": {\"rules\": [\n  " + string.Join(",\n  ", Rules(mode, apps).ToArray()) + "\n]}}";
+            return "{\"routing\": {\"rules\": [\n  " + string.Join(",\n  ", Rules(mode, apps, blockAds).ToArray()) + "\n]}}";
         }
 
-        static List<string> Rules(VpnMode mode, List<string> apps)
+        // "Block ads": the community-kept ad and tracker list (v2fly's category-ads-all, cut out of Xray's geosite.dat
+        // by server/setup.js). Matched by site name, which Xray reads from each connection, so it works in every mode.
+        const string AdSites = "[\"ext:ads.dat:category-ads-all\"]";
+
+        static List<string> Rules(VpnMode mode, List<string> apps, bool blockAds)
         {
             // Rules are tried in order; anything no rule catches goes through the VPN (the first outbound).
             var rules = new List<string>();
@@ -995,6 +1006,12 @@ namespace Nevatch
                 rules.Add("{\"inboundTag\": [\"tun\"], \"port\": \"53\", \"outboundTag\": \"dns-out\"}");
                 rules.Add("{\"inboundTag\": [\"dns-in\"], \"outboundTag\": \"proxy\"}");
             }
+            // Before the direct sites, so ads on Russian sites are refused too. With chosen apps, only theirs:
+            // other programs go on as if Nevatch weren't there.
+            if (blockAds && mode != VpnMode.Apps)
+                rules.Add("{\"domain\": " + AdSites + ", \"outboundTag\": \"block\"}");
+            else if (blockAds && apps.Count > 0)
+                rules.Add("{\"inboundTag\": [\"tun\"], \"process\": " + JList(ProcessMatchers(apps)) + ", \"domain\": " + AdSites + ", \"outboundTag\": \"block\"}");
             rules.Add("{\"ip\": " + JList(LocalNets) + ", \"outboundTag\": \"direct\"}");
             rules.Add("{\"domain\": " + JList(DirectDomains) + ", \"outboundTag\": \"direct\"}");
             // Programs only get IPv4 addresses, but one could still use an IPv6 address it knows; refuse that.
@@ -1290,6 +1307,8 @@ namespace Nevatch
         // because taking the adapter down or up cuts the open connections of every app on the PC.
         string xrayPath, runningKey;
         VpnMode runningMode;
+        List<string> runningApps = new List<string>();
+        bool runningBlockAds;
         int apiPort;
         bool off; // running with OffRules: Nevatch shows Disconnected
 
@@ -1391,21 +1410,41 @@ namespace Nevatch
         public string SetApps(List<string> apps)
         {
             if (!RunningApps || off) return "not connected";
-            string error = SwapRules(XrayConfig.OnRules(VpnMode.Apps, apps));
-            if (error == null) AddLog("Chosen apps: " + string.Join(", ", apps.ToArray()));
+            string error = SwapRules(XrayConfig.OnRules(VpnMode.Apps, apps, runningBlockAds));
+            if (error == null)
+            {
+                runningApps = new List<string>(apps);
+                AddLog("Chosen apps: " + string.Join(", ", apps.ToArray()));
+            }
+            return error;
+        }
+
+        // While connected in "only chosen apps" mode: turns "Block ads" on or off right away, without reconnecting.
+        // Returns null when it worked.
+        public string SetBlockAds(bool blockAds)
+        {
+            if (!RunningApps || off) return "not connected";
+            string error = SwapRules(XrayConfig.OnRules(VpnMode.Apps, runningApps, blockAds));
+            if (error == null)
+            {
+                runningBlockAds = blockAds;
+                AddLog(blockAds ? "Blocking ads." : "Not blocking ads any more.");
+            }
             return error;
         }
 
         // Returns null when Xray is up, otherwise a message for the user.
-        public string Start(VlessKey key, VpnMode mode, List<string> apps)
+        public string Start(VlessKey key, VpnMode mode, List<string> apps, bool blockAds)
         {
             // Already running for these apps and this server, just switched off: switch it back on in place.
             if (off && mode == VpnMode.Apps && RunningApps && runningKey == KeyText(key))
             {
-                string swapError = SwapRules(XrayConfig.OnRules(mode, apps));
+                string swapError = SwapRules(XrayConfig.OnRules(mode, apps, blockAds));
                 if (swapError == null)
                 {
                     off = false;
+                    runningApps = new List<string>(apps);
+                    runningBlockAds = blockAds;
                     AddLog("Switched on again, server " + key.Host + ":" + key.Port + ", chosen apps: " + string.Join(", ", apps.ToArray()) +
                            ". Apps that were already open keep their direct connections until they reconnect.");
                     return null;
@@ -1428,10 +1467,12 @@ namespace Nevatch
             HttpPort = FreePort(10809, SocksPort);
             int api = mode == VpnMode.Apps ? FreePort(10810, HttpPort) : 0;
             if (api != 0 && api == SocksPort) api = FreePort(SocksPort, SocksPort); // any free port
-            File.WriteAllText(Paths.Config, XrayConfig.Build(key, SocksPort, HttpPort, mode, apps, api), new UTF8Encoding(false));
+            File.WriteAllText(Paths.Config, XrayConfig.Build(key, SocksPort, HttpPort, mode, apps, blockAds, api), new UTF8Encoding(false));
             xrayPath = xray;
             runningKey = KeyText(key);
             runningMode = mode;
+            runningApps = new List<string>(apps);
+            runningBlockAds = blockAds;
             apiPort = api;
             off = false;
 
@@ -1454,7 +1495,8 @@ namespace Nevatch
 
             stopping = false;
             AddLog("Starting, server " + key.Host + ":" + key.Port +
-                   (mode == VpnMode.WholePc ? ", whole PC" : mode == VpnMode.Apps ? ", chosen apps: " + string.Join(", ", apps.ToArray()) : ""));
+                   (mode == VpnMode.WholePc ? ", whole PC" : mode == VpnMode.Apps ? ", chosen apps: " + string.Join(", ", apps.ToArray()) : "") +
+                   (blockAds ? ", blocking ads" : ""));
             try { p.Start(); }
             catch (System.ComponentModel.Win32Exception ex)
             {
@@ -1988,6 +2030,11 @@ namespace Nevatch
                 catch (Exception ex) { core.Note("Could not save the setting: " + ex.Message); }
             };
             settings.Add(autoconnect, 84);
+            var blockAds = new Toggle("Block ads",
+                "Stops most ads and trackers on sites and in apps. YouTube ads still play. If a site or app stops working, turn this off.");
+            blockAds.Checked = Settings.BlockAds;
+            blockAds.CheckedChanged += (s, e) => SetBlockAds(blockAds.Checked);
+            settings.Add(blockAds, 100);
             settings.Add(appsCard, 110);
             var direct = new InfoCard(Glyph.Info, null);
             direct.Set("Local sites go direct",
@@ -2314,7 +2361,8 @@ namespace Nevatch
 
             SetState(State.Connecting, (retry ? "Reconnecting to " : "Connecting to ") + key.Host +
                 (retry ? "… (try " + retryAttempt + ")" : "…"), false);
-            string error = await Task.Run(() => core.Start(key, mode, apps));
+            bool blockAds = Settings.BlockAds;
+            string error = await Task.Run(() => core.Start(key, mode, apps, blockAds));
             if (error != null)
             {
                 core.Note("Could not connect: " + error);
@@ -2674,6 +2722,21 @@ namespace Nevatch
             ShowMode();
             // Leaving "only chosen apps" while disconnected: its adapter isn't needed any more.
             if (state == State.Disconnected) core.Stop();
+            Reconnect();
+        }
+
+        void SetBlockAds(bool on)
+        {
+            try { Settings.BlockAds = on; }
+            catch (Exception ex) { core.Note("Could not save the setting: " + ex.Message); return; }
+            if (state != State.Connected) return;
+            // With chosen apps the rules are swapped in place; otherwise Nevatch reconnects to use the new setting.
+            if (connectedMode == VpnMode.Apps)
+            {
+                string error = core.SetBlockAds(on);
+                if (error == null) return;
+                core.Note("Could not change ad blocking in place (" + error + "), so Nevatch reconnects.");
+            }
             Reconnect();
         }
 

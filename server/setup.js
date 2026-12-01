@@ -2,7 +2,8 @@
 // One-time setup:
 //   1. downloads Xray from the official GitHub release and checks its SHA-256 checksum:
 //      one for this server (bin/) and the Windows one that goes inside Nevatch.exe (../client/xray/),
-//      plus wintun.dll from wintun.net for Nevatch's whole-PC mode (../client/wintun/)
+//      plus wintun.dll from wintun.net for Nevatch's whole-PC mode (../client/wintun/),
+//      and cuts the ad list for "Block ads" out of Xray's geosite.dat (../shared/adblock/ads.dat, kept in git)
 //   2. builds the friend's Windows program (../client/build.cmd) and the server window (launcher/build.cmd)
 //   3. asks for a password for the web console
 // Safe to run again: finished steps are skipped.
@@ -71,6 +72,56 @@ async function installXray(asset, files) {
   console.log(`✓ Installed ${shown}`);
 }
 
+// The ad list behind "Block ads" in Nevatch: just the CATEGORY-ADS-ALL entry of the geosite.dat in the Xray release
+// (the community-kept list at github.com/v2fly/domain-list-community), cut out into a small file of the same format,
+// so Nevatch.exe and the Android app don't each carry the whole multi-megabyte file. Xray reads it as
+// "ext:ads.dat:category-ads-all". The file is kept in git (the Android build uses it too); delete it to refresh it.
+const ADS_LIST = path.join(ROOT, '..', 'shared', 'adblock', 'ads.dat');
+const ADS_CATEGORY = 'CATEGORY-ADS-ALL';
+
+function readVarint(buf, pos) {
+  let value = 0, shift = 0;
+  for (;;) {
+    if (pos >= buf.length) throw new Error('geosite.dat ends early');
+    const b = buf[pos++];
+    value += (b & 0x7f) * 2 ** shift;
+    if (b < 0x80) return [value, pos];
+    shift += 7;
+  }
+}
+
+// geosite.dat is a GeoSiteList: repeated field 1 (GeoSite), each starting with field 1 (its name, e.g. "CATEGORY-ADS-ALL").
+function cutCategory(geosite, name) {
+  let pos = 0;
+  while (pos < geosite.length) {
+    const start = pos;
+    let tag, len;
+    [tag, pos] = readVarint(geosite, pos);
+    if (tag !== 0x0a) throw new Error('geosite.dat: unexpected field');
+    [len, pos] = readVarint(geosite, pos);
+    const entry = geosite.subarray(pos, pos + len);
+    pos += len;
+    if (entry[0] !== 0x0a) continue;
+    const [nameLen, at] = readVarint(entry, 1);
+    if (entry.subarray(at, at + nameLen).toString().toUpperCase() === name) return geosite.subarray(start, pos);
+  }
+  throw new Error(`${name} not found in geosite.dat`);
+}
+
+async function installAdsList() {
+  const shown = path.relative(path.dirname(ROOT), ADS_LIST);
+  if (fs.existsSync(ADS_LIST)) {
+    console.log(`✓ ${shown} already made`);
+    return;
+  }
+  const geosite = (await verifiedRelease('Xray-windows-64.zip')).read('geosite.dat');
+  if (!geosite) throw new Error('geosite.dat not found in Xray-windows-64.zip');
+  const ads = cutCategory(geosite, ADS_CATEGORY);
+  fs.mkdirSync(path.dirname(ADS_LIST), { recursive: true });
+  fs.writeFileSync(ADS_LIST, ads);
+  console.log(`✓ Made ${shown} (${Math.round(ads.length / 1024)} KB, from Xray ${XRAY_VERSION})`);
+}
+
 async function installWintun() {
   const dll = path.join(CLIENT_WINTUN, 'wintun.dll');
   if (fs.existsSync(dll)) {
@@ -136,6 +187,7 @@ function setPassword() {
     'xray.exe': path.join(CLIENT_XRAY, 'xray.exe'),
     LICENSE: path.join(CLIENT_XRAY, 'LICENSE'),
   });
+  await installAdsList();
   await installWintun();
   buildExe(CLIENT_EXE, path.join(CLIENT_DIR, 'build.cmd'), 'client/dist/Nevatch.exe');
   // The launcher can't replace itself while it's the one running setup, so it's never rebuilt then.

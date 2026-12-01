@@ -47,6 +47,9 @@ that PC (or copy that file), or friends must uninstall the app before installing
 `app/libs/libv2ray.aar` is the `libv2ray.aar` asset from an AndroidLibXrayLite release (v26.10.31, Xray 26.10.31).
 To update, download a newer one over it and rebuild.
 
+The ad list for **Block ads** is `shared/adblock/ads.dat` (shared with the Windows app), packed into the APK as an
+asset and copied next to Xray's files when the VPN starts. `node server/setup.js` makes it when it's missing.
+
 ## Test in the emulator
 
 1. Start a throwaway server on test ports (it doesn't touch the real one's data):
@@ -68,7 +71,7 @@ To update, download a newer one over it and rebuild.
 - `app/src/main/java/com/nevatch/app/NevatchKey.java` parses the key and builds the Xray config (mirrors `VlessKey` and `XrayConfig` in `client/Nevatch.cs`).
 - `NevatchVpnService.java`: the VPN, Xray, the presence pings and the notification with its Disconnect button.
 - `MainActivity.java`: the one screen.
-- `Keys.java`: stores the one key in the app's private storage.
+- `Keys.java`: stores the one key and the Block ads setting in the app's private storage.
 
 ## Licenses
 
@@ -78,3 +81,4 @@ The app's own code is under the repository's MIT license. The APK bundles:
   library that is loaded at runtime, so anyone can swap in their own build. Link to its source when you share the APK.
 - zxing-android-embedded and ZXing: Apache-2.0.
 - AndroidX Core: Apache-2.0.
+- The ad list `ads.dat`, from v2fly's domain-list-community: MIT.
