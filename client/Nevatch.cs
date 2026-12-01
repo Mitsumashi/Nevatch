@@ -369,20 +369,64 @@ namespace Nevatch
             return new Offer { Sha256 = m.Groups[1].Value, Version = v.Success ? v.Groups[1].Value : null };
         }
 
-        // Downloads the offered Nevatch.exe and checks it is the one the server described.
-        public static byte[] Download(int httpPort, string id, Offer offer)
+        // Downloads the offered Nevatch.exe and checks it is the one the server described. progress(got, total) is
+        // called as it arrives (total 0 = not known yet). On a slow or shaky link it doesn't start over: when no data
+        // comes for StallSeconds, or the connection breaks, it asks the server for the rest (servers from 1.5.9 on).
+        public static byte[] Download(int httpPort, string id, Offer offer, Action<long, long> progress)
         {
-            byte[] exe = Get(Base + "download?id=" + Uri.EscapeDataString(id), httpPort);
+            string url = Base + "download?id=" + Uri.EscapeDataString(id);
+            var data = new MemoryStream();
+            long total = 0;
+            int failuresWithoutProgress = 0;
+            while (true)
+            {
+                long before = data.Length;
+                try
+                {
+                    var request = (HttpWebRequest)WebRequest.Create(url);
+                    request.Proxy = new WebProxy("127.0.0.1", httpPort);
+                    request.Timeout = 30000;
+                    request.ReadWriteTimeout = StallSeconds * 1000;
+                    if (data.Length > 0) request.AddRange(data.Length);
+                    using (var response = (HttpWebResponse)request.GetResponse())
+                    using (Stream body = response.GetResponseStream())
+                    {
+                        // A server that can't resume sends the whole file again.
+                        if (response.StatusCode != HttpStatusCode.PartialContent) data.SetLength(0);
+                        long length = response.ContentLength;
+                        if (length > 0) total = data.Length + length;
+                        var buffer = new byte[65536];
+                        int n;
+                        while ((n = body.Read(buffer, 0, buffer.Length)) > 0)
+                        {
+                            data.Write(buffer, 0, n);
+                            if (progress != null) progress(data.Length, total);
+                        }
+                    }
+                    if (total == 0 || data.Length >= total) break;
+                    throw new IOException("the connection closed early");
+                }
+                catch (Exception ex)
+                {
+                    if (!(ex is IOException || ex is WebException)) throw;
+                    // Keep going while it makes progress; give up after a few tries that got nothing at all.
+                    failuresWithoutProgress = data.Length > before ? 0 : failuresWithoutProgress + 1;
+                    if (failuresWithoutProgress >= 3) throw;
+                }
+            }
+            byte[] exe = data.ToArray();
             if (exe.Length < 4096 || exe[0] != 'M' || exe[1] != 'Z' || Sha256(exe, KeyStore.ProgramLength(exe)) != offer.Sha256)
                 throw new InvalidDataException("The downloaded update was damaged (or the server got a newer one meanwhile).");
             return exe;
         }
 
+        const int StallSeconds = 20;
+
         // Returns the new Nevatch.exe, or null when this one is current (used by --check-update).
         public static byte[] Fetch(int httpPort, string id)
         {
             Offer offer = Check(httpPort, id);
-            return offer == null ? null : Download(httpPort, id, offer);
+            return offer == null ? null : Download(httpPort, id, offer, null);
         }
 
         // A running .exe can be renamed but not overwritten: move this one aside, put the new one in its place, start it.
@@ -2766,7 +2810,18 @@ namespace Nevatch
             Updater.Offer wanted = offer;
             try
             {
-                byte[] exe = await Task.Run(() => Updater.Download(port, id, wanted));
+                // "Downloading… 6.2 of 13.4 MB" on the card, so a slow link looks slow, not stuck.
+                long shown = -1;
+                byte[] exe = await Task.Run(() => Updater.Download(port, id, wanted, (got, total) =>
+                {
+                    long tenths = got * 10 / 1048576;
+                    if (tenths == shown) return;
+                    shown = tenths;
+                    string text = total > 0
+                        ? string.Format("Downloading it from your server… {0:0.0} of {1:0.0} MB", got / 1048576.0, total / 1048576.0)
+                        : string.Format("Downloading it from your server… {0:0.0} MB", got / 1048576.0);
+                    BeginInvoke((MethodInvoker)(() => ShowUpdate(null, text, false)));
+                }));
                 core.Note("The new Nevatch is downloaded. Installing it and reconnecting.");
                 if (state == State.Connected) SetState(State.Connected, "Installing the new Nevatch and reconnecting…", false);
                 // Reconnect after the restart unless they pressed Disconnect while it downloaded (a dropped

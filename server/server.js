@@ -382,6 +382,15 @@ function currentApkInfo() {
   return apkInfo.info;
 }
 
+// Downloads can be resumed: on a slow or shaky link (a friend far away, a speed limit) the apps (1.5.9 and newer)
+// ask for the rest with "Range: bytes=N-" instead of starting over. Returns where to start (0 = the whole file).
+function rangeStart(req, size) {
+  const m = /^bytes=(\d+)-$/.exec(String(req.headers.range || '').trim());
+  const start = m ? Number(m[1]) : 0;
+  return start > 0 && start < size ? start : 0;
+}
+const mb = bytes => `${(bytes / 1048576).toFixed(1)} MB`;
+
 // Only reachable from this PC (Xray passes the tunnel's update requests to it); still asks for a valid key id.
 const updates = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${xray.UPDATE_HOST}`);
@@ -411,9 +420,14 @@ const updates = http.createServer((req, res) => {
         return res.end(body);
       }
       if (url.pathname === '/android/download') {
-        log(`Sending the latest Nevatch for Android (${info.version}) to ${user.name}.`);
-        res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': info.size });
-        return fs.createReadStream(CLIENT_APK).pipe(res);
+        const start = rangeStart(req, info.size);
+        log(start ? `Resuming Nevatch for Android (${info.version}) for ${user.name} at ${mb(start)}.`
+          : `Sending the latest Nevatch for Android (${info.version}) to ${user.name}.`);
+        res.writeHead(start ? 206 : 200, {
+          'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': info.size - start, 'Accept-Ranges': 'bytes',
+          ...(start ? { 'Content-Range': `bytes ${start}-${info.size - 1}/${info.size}` } : {}),
+        });
+        return fs.createReadStream(CLIENT_APK, { start }).pipe(res);
       }
       throw new BadRequest('not found');
     }
@@ -422,9 +436,13 @@ const updates = http.createServer((req, res) => {
     if (url.pathname === '/check') return json(res, 200, { sha256: currentClientHash(), ...(VERSION ? { version: VERSION } : {}) });
     if (url.pathname === '/download') {
       const exe = buildPackage(user);
-      log(`Sending the latest Nevatch to ${user.name}.`);
-      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': exe.length });
-      return res.end(exe);
+      const start = rangeStart(req, exe.length);
+      log(start ? `Resuming Nevatch for ${user.name} at ${mb(start)}.` : `Sending the latest Nevatch to ${user.name}.`);
+      res.writeHead(start ? 206 : 200, {
+        'Content-Type': 'application/octet-stream', 'Content-Length': exe.length - start, 'Accept-Ranges': 'bytes',
+        ...(start ? { 'Content-Range': `bytes ${start}-${exe.length - 1}/${exe.length}` } : {}),
+      });
+      return res.end(start ? exe.subarray(start) : exe);
     }
     throw new BadRequest('not found');
   } catch (err) {

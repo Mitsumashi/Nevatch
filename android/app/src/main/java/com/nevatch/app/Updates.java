@@ -201,11 +201,39 @@ final class Updates {
         }, "nevatch-install").start();
     }
 
+    /**
+     * Downloads the offered APK, showing how far it got. On a slow or shaky link it doesn't start over: when no data
+     * comes for 20 s, or the connection breaks, it asks the server for the rest (servers from 1.5.9 on).
+     */
     private static void download(Context c, int port, String id, Offer o) throws Exception {
         if (port == 0 || id == null) throw new IOException("connect first");
+        if (o.size > MAX_APK) throw new IOException("too big");
         File temp = new File(c.getCacheDir(), "update.apk.tmp");
-        try (OutputStream out = new FileOutputStream(temp)) {
-            get(port, "/android/download?id=" + Uri.encode(id), out, Math.min(o.size, MAX_APK));
+        temp.delete();
+        int failuresWithoutProgress = 0;
+        int[] shownPercent = { -1 };
+        while (temp.length() < o.size) {
+            long before = temp.length();
+            try (OutputStream out = new FileOutputStream(temp, true)) {
+                long[] got = { before };
+                get(port, "/android/download?id=" + Uri.encode(id), out, o.size, before, n -> {
+                    got[0] += n;
+                    int percent = (int) (got[0] * 100 / o.size);
+                    if (percent != shownPercent[0]) {
+                        shownPercent[0] = percent;
+                        setStatus("Downloading Nevatch " + o.version + "… " + percent + "%");
+                    }
+                });
+            } catch (CantResume e) {
+                temp.delete(); // an older server: start over (it didn't send anything for this try)
+                failuresWithoutProgress++;
+                if (failuresWithoutProgress >= 3) throw e;
+            } catch (IOException e) {
+                if (e instanceof NotOffered) throw e;
+                failuresWithoutProgress = temp.length() > before ? 0 : failuresWithoutProgress + 1;
+                if (failuresWithoutProgress >= 3) throw e;
+                Log.i(TAG, "update download: " + e.getMessage() + ", resuming at " + temp.length());
+            }
         }
         if (temp.length() != o.size || !sha256(temp).equals(o.sha256)) {
             temp.delete();
@@ -257,11 +285,22 @@ final class Updates {
 
     private static final Pattern CONTENT_LENGTH = Pattern.compile("Content-Length:\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
 
+    interface Progress { void got(int bytes); }
+
     /** GET http://update.nevatch<path> through the VPN into out. Throws NotOffered for a 404. */
     private static void get(int port, String path, OutputStream out, long limit) throws IOException {
+        get(port, path, out, limit, 0, null);
+    }
+
+    /**
+     * The same from byte `from` on (asking with Range); returns true when the server sent just that part (206).
+     * Reads time out after 20 s without data, so a stalled download is resumed soon instead of hanging.
+     */
+    private static boolean get(int port, String path, OutputStream out, long limit, long from, Progress progress) throws IOException {
         try (Socket s = NevatchVpnService.openTunnel(port)) {
-            s.setSoTimeout(30_000);
-            String req = "GET " + path + " HTTP/1.1\r\nHost: update.nevatch\r\nConnection: close\r\n\r\n";
+            s.setSoTimeout(20_000);
+            String req = "GET " + path + " HTTP/1.1\r\nHost: update.nevatch\r\n"
+                + (from > 0 ? "Range: bytes=" + from + "-\r\n" : "") + "Connection: close\r\n\r\n";
             s.getOutputStream().write(req.getBytes(StandardCharsets.US_ASCII));
             InputStream in = s.getInputStream();
             StringBuilder head = new StringBuilder();
@@ -273,19 +312,27 @@ final class Updates {
             }
             String h = head.toString();
             if (h.startsWith("HTTP/1.1 404")) throw new NotOffered();
-            if (!h.startsWith("HTTP/1.1 200")) throw new IOException("server answered " + h.split("\r\n", 2)[0]);
+            boolean partial = from > 0 && h.startsWith("HTTP/1.1 206");
+            if (!partial && !h.startsWith("HTTP/1.1 200")) throw new IOException("server answered " + h.split("\r\n", 2)[0]);
+            if (from > 0 && !partial) throw new CantResume(); // an older server sends the whole file again
             Matcher m = CONTENT_LENGTH.matcher(h);
             if (!m.find()) throw new IOException("no length");
             long length = Long.parseLong(m.group(1));
-            if (length > limit) throw new IOException("too big");
+            if (from + length > limit) throw new IOException("too big");
             byte[] buf = new byte[65536];
             for (long got = 0; got < length; ) {
                 int n = in.read(buf, 0, (int) Math.min(buf.length, length - got));
                 if (n < 0) throw new IOException("closed early");
                 out.write(buf, 0, n);
                 got += n;
+                if (progress != null) progress.got(n);
             }
+            return partial;
         }
+    }
+
+    private static final class CantResume extends IOException {
+        CantResume() { super("the server can't resume downloads"); }
     }
 
     private static String sha256(File f) throws Exception {

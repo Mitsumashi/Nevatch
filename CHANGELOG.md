@@ -4,6 +4,21 @@ The version lives in `VERSION`; both programs and the server read it from there.
 `VERSION`, then run `release.cmd`. Nevatch.exe updates by file hash; the Android app by version (its versionCode
 comes from `VERSION`), so raise the number whenever the Android app changes.
 
+## 1.5.9 — 2026-12-01
+
+**Nevatch** and **Nevatch for Android**
+- Updates show how far the download got (*Downloading it from your server… 6.2 of 13.4 MB* on Windows, *Downloading
+  Nevatch 1.5.9… 35%* on Android). The update travels through the VPN like everything else, so on a slow link or
+  with a speed limit it takes a while (14 MB at 2 Mbit/s is about a minute); now that looks slow instead of stuck.
+- A download that stalls (no data for 20 seconds) or breaks picks up where it stopped instead of starting over.
+  Before, a stalled download waited 2 minutes, gave up, and began again from zero on the next connect.
+
+**Nevatch Server**
+- Update downloads can be resumed (`Range` requests on `/download` and `/android/download`).
+
+Friends on 1.5.7 and 1.5.8 still download 1.5.9 the old way (no progress, no resuming), so it can take a few minutes
+on a slow link; let it finish. From 1.5.9 on, updates show progress and resume.
+
 ## 1.5.8 — 2026-12-01
 
 **Nevatch** and **Nevatch for Android**
