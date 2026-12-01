@@ -35,6 +35,9 @@ const XRAY_CONFIG = path.join(DATA, 'xray-server.json');
 const XRAY_BIN = path.join(ROOT, 'bin', process.platform === 'win32' ? 'xray.exe' : 'xray');
 // The friend's program (Xray built in); each download gets that person's key appended to it.
 const CLIENT_EXE = path.join(ROOT, '..', 'client', 'dist', 'Nevatch.exe');
+// The Android app and its version ({"version": "1.5.7", "versionCode": 10507}), both written by the Android build.
+const CLIENT_APK = path.join(ROOT, '..', 'client', 'dist', 'Nevatch-Android.apk');
+const CLIENT_APK_INFO = path.join(ROOT, '..', 'client', 'dist', 'Nevatch-Android.json');
 const CONSOLE_HOST = process.env.CONSOLE_HOST || '0.0.0.0';
 const CONSOLE_PORT = Number(process.env.CONSOLE_PORT) || 8088;
 const FIXED_PORT = Number(process.env.VPN_PORT) || 0;
@@ -360,6 +363,23 @@ function currentClientHash() {
   return clientHash.sha256;
 }
 
+// The Android app asks /android/check (once when it connects, then daily) and downloads /android/download when the
+// versionCode is higher than its own. Android installs it after the person confirms. No key goes inside: the app
+// keeps the one it has.
+let apkInfo = { mtime: 0, size: 0, info: null };
+function currentApkInfo() {
+  if (!fs.existsSync(CLIENT_APK) || !fs.existsSync(CLIENT_APK_INFO)) return null;
+  const st = fs.statSync(CLIENT_APK), infoSt = fs.statSync(CLIENT_APK_INFO);
+  const mtime = Math.max(st.mtimeMs, infoSt.mtimeMs);
+  if (mtime !== apkInfo.mtime || st.size !== apkInfo.size) {
+    const meta = JSON.parse(fs.readFileSync(CLIENT_APK_INFO, 'utf8'));
+    if (!Number.isInteger(meta.versionCode) || typeof meta.version !== 'string') throw new Error('Nevatch-Android.json is damaged.');
+    const sha256 = crypto.createHash('sha256').update(fs.readFileSync(CLIENT_APK)).digest('hex');
+    apkInfo = { mtime, size: st.size, info: { version: meta.version, versionCode: meta.versionCode, size: st.size, sha256 } };
+  }
+  return apkInfo.info;
+}
+
 // Only reachable from this PC (Xray passes the tunnel's update requests to it); still asks for a valid key id.
 const updates = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${xray.UPDATE_HOST}`);
@@ -378,6 +398,22 @@ const updates = http.createServer((req, res) => {
       if (vpn !== null && direct !== null) lag.report(user, vpn, direct);
       res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Length': 2, 'Cache-Control': 'no-store' });
       return res.end('ok');
+    }
+    if (user && url.pathname.startsWith('/android/')) {
+      const info = currentApkInfo();
+      if (!info) throw new BadRequest('not found');
+      if (url.pathname === '/android/check') {
+        // With its length (not chunked): the app reads it over a bare socket.
+        const body = Buffer.from(JSON.stringify(info));
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+        return res.end(body);
+      }
+      if (url.pathname === '/android/download') {
+        log(`Sending the latest Nevatch for Android (${info.version}) to ${user.name}.`);
+        res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': info.size });
+        return fs.createReadStream(CLIENT_APK).pipe(res);
+      }
+      throw new BadRequest('not found');
     }
     if (!user || !fs.existsSync(CLIENT_EXE)) throw new BadRequest('not found');
     if (url.pathname === '/check') return json(res, 200, { sha256: currentClientHash() });

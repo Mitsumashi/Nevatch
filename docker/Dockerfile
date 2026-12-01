@@ -1,5 +1,6 @@
 # Nevatch Server in Docker: Xray (VLESS + Reality), the web console, and the update service for Nevatch.exe.
-# Build from the unpacked Docker package (release.cmd makes it), which holds server/, client/dist/Nevatch.exe and VERSION.
+# Build from the unpacked Docker package (release.cmd makes it), which holds server/, client/dist/ and VERSION.
+# Works the same with Podman (podman build / podman compose).
 FROM node:20-bookworm-slim
 
 # ping and ip: the console's lag card pings the router and the internet.
@@ -11,7 +12,8 @@ WORKDIR /app
 COPY VERSION ./VERSION
 COPY server/ ./server/
 # Nevatch.exe is built on Windows; the server appends each person's key to it on download and offers it as the update.
-COPY client/dist/Nevatch.exe ./client/dist/Nevatch.exe
+# Nevatch-Android.apk (with Nevatch-Android.json, its version) is the update for the Android app.
+COPY client/dist/ ./client/dist/
 
 # Downloads the Linux Xray from GitHub (checksum-verified) into server/bin.
 RUN cd server && node setup.js --server-only

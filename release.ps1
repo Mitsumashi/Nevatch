@@ -1,10 +1,13 @@
-# Makes a release with the version in VERSION. release\<version>\ gets three files:
+# Makes a release with the version in VERSION. release\<version>\ gets four files:
 #   Nevatch-<version>.exe                the friend's program (everyone gets this same file and pastes their own key)
+#   Nevatch-Android-<version>.apk        the same for Android phones
 #   Nevatch-Server-<version>.exe         the Windows server in one file: double-click and it runs (Node.js inside)
-#   Nevatch-Server-Docker-<version>.zip  the same server for Docker
-# Building client\dist\Nevatch.exe is also the publish step: the running server offers it to everyone straight away.
+#   Nevatch-Server-Docker-<version>.zip  the same server for Docker or Podman
+# Building client\dist\Nevatch.exe and the APK (copied to client\dist\Nevatch-Android.apk) is also the publish step:
+# the running server offers them to everyone straight away. Both server packages carry them too.
 # Nothing here contains server\data (keys, people, password).
-# -PackOnly: keep the current Nevatch.exe (a rebuild changes its hash, so everyone would download it again).
+# -PackOnly: keep the current Nevatch.exe and APK (a rebuild changes Nevatch.exe's hash, so everyone would download it
+# again; the APK only updates phones when its version is higher).
 param([switch]$PackOnly)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -23,8 +26,21 @@ if (-not $PackOnly) {
   Write-Host '  Building Nevatch.exe (publishes it to everyone)...'
   & cmd /c "`"$root\client\build.cmd`""
   if ($LASTEXITCODE -ne 0) { throw 'Building Nevatch.exe failed.' }
+  Write-Host '  Building the Android app (publishes it to everyone)...'
+  & cmd /c "cd /d `"$root\android`" && gradlew.bat assembleDebug --console=plain -q"
+  if ($LASTEXITCODE -ne 0) { throw 'Building the Android app failed.' }
 }
 $client = Join-Path $root 'client\dist\Nevatch.exe'
+# The APK and its version, as the Android build leaves them for the server; they must be this version.
+$apk = Join-Path $root 'client\dist\Nevatch-Android.apk'
+$apkInfo = Join-Path $root 'client\dist\Nevatch-Android.json'
+if (-not (Test-Path $apk) -or -not (Test-Path $apkInfo)) { throw 'client\dist\Nevatch-Android.apk is missing: build the Android app first.' }
+$apkVersion = (Get-Content -Raw $apkInfo | ConvertFrom-Json).version
+if ($apkVersion -ne $version) { throw "client\dist\Nevatch-Android.apk is version $apkVersion, not ${version}: build the Android app again." }
+function Copy-Apps($dist) {
+  New-Item -ItemType Directory -Force $dist | Out-Null
+  Copy-Item $client, $apk, $apkInfo $dist
+}
 
 # The server files: no data, no old launcher.
 function Copy-Server($dest) {
@@ -76,8 +92,7 @@ New-Item -ItemType Directory -Force (Join-Path $payload 'node') | Out-Null
 Copy-Item $node (Join-Path $payload 'node\node.exe')
 Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/nodejs/node/$nodeVersion/LICENSE" -OutFile (Join-Path $payload 'node\LICENSE')
 Write-Host "  Packed Node.js $nodeVersion"
-New-Item -ItemType Directory -Force (Join-Path $payload 'client\dist') | Out-Null
-Copy-Item $client (Join-Path $payload 'client\dist')
+Copy-Apps (Join-Path $payload 'client\dist')
 Copy-Item (Join-Path $root 'VERSION') $payload
 $payloadZip = Join-Path $build 'payload.zip'
 Pack $payload $payloadZip
@@ -85,12 +100,11 @@ $serverExe = Join-Path $out "Nevatch-Server-$version.exe"
 & cmd /c "`"$root\server\launcher\build.cmd`" `"$serverExe`" `"$payloadZip`""
 if ($LASTEXITCODE -ne 0) { throw 'Building Nevatch-Server.exe failed.' }
 
-# Docker: Dockerfile, compose file, the server and Nevatch.exe.
+# Docker / Podman: Dockerfile, compose file, the server, Nevatch.exe and the APK.
 Write-Host '  Making the Docker package...'
 $dock = Join-Path $build "docker\nevatch-server-$version"
 Copy-Server (Join-Path $dock 'server')
-New-Item -ItemType Directory -Force (Join-Path $dock 'client\dist') | Out-Null
-Copy-Item $client (Join-Path $dock 'client\dist')
+Copy-Apps (Join-Path $dock 'client\dist')
 Copy-Item (Join-Path $root 'VERSION'), (Join-Path $root 'CHANGELOG.md') $dock
 foreach ($item in 'Dockerfile', '.dockerignore', '.env.example') { Copy-Item (Join-Path $root "docker\$item") $dock }
 foreach ($item in 'docker-compose.yml', 'README-DOCKER.md') {
@@ -100,6 +114,7 @@ foreach ($item in 'docker-compose.yml', 'README-DOCKER.md') {
 Pack (Join-Path $build 'docker') (Join-Path $out "Nevatch-Server-Docker-$version.zip")
 
 Copy-Item $client (Join-Path $out "Nevatch-$version.exe")
+Copy-Item $apk (Join-Path $out "Nevatch-Android-$version.apk")
 for ($try = 1; $try -le 10; $try++) {
   try { Remove-Item -Recurse -Force $build; break } catch { Start-Sleep -Seconds 2 }
 }

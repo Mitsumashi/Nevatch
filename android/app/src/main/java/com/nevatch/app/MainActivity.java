@@ -42,7 +42,7 @@ public class MainActivity extends Activity {
 
     private TextView serverName, status, detail, changeKey;
     private ImageView shield;
-    private Button mainButton, scanButton;
+    private Button mainButton, scanButton, updateButton;
     private LinearLayout adsRow;
     private Switch blockAds;
     private boolean pulsing;
@@ -65,6 +65,7 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         NevatchVpnService.listen(onStateChange);
+        Updates.cleanUp(this);
         refresh();
     }
 
@@ -116,6 +117,15 @@ public class MainActivity extends Activity {
         scanButton.setText("Scan QR code");
         style(scanButton, Color.WHITE, COLOR_BLUE, true);
         scanButton.setOnClickListener(v -> scan());
+
+        // Shown when the server had a newer Nevatch and it's downloaded (Updates).
+        updateButton = bigButton();
+        LinearLayout.LayoutParams ub = new LinearLayout.LayoutParams(dp(260), dp(62));
+        ub.topMargin = dp(14);
+        col.addView(updateButton, ub);
+        style(updateButton, Color.WHITE, COLOR_GREEN, true);
+        updateButton.setOnClickListener(v -> Updates.install(this));
+        updateButton.setVisibility(View.GONE);
 
         col.addView(space(), weight());
 
@@ -174,9 +184,13 @@ public class MainActivity extends Activity {
             scanButton.setVisibility(View.VISIBLE);
             changeKey.setVisibility(View.GONE);
             adsRow.setVisibility(View.GONE);
+            updateButton.setVisibility(View.GONE);
             return;
         }
 
+        String update = Updates.readyVersion(this);
+        updateButton.setVisibility(update == null ? View.GONE : View.VISIBLE);
+        if (update != null) updateButton.setText("Install update " + update);
         serverName.setText(key.displayName());
         scanButton.setVisibility(View.GONE);
         changeKey.setVisibility(View.VISIBLE);

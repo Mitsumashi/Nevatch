@@ -35,12 +35,22 @@ on any phone as a normal APK: allow "install unknown apps" for whatever opens it
 sdk.dir=C:/Users/<you>/AppData/Local/Android/Sdk
 ```
 
-The version is `nevatchVersion` at the top of `app/build.gradle.kts`. Raise `nevatchVersionCode` with it,
-or phones refuse to install the new APK over the old one.
+The version comes from `../VERSION`, the same as the Windows programs; the versionCode is made from it
+(1.5.7 → 10507), so it goes up with every release.
+
+The build also copies the APK to `client\dist\Nevatch-Android.apk`, with `Nevatch-Android.json` (its version) next
+to it. That's what the server offers the phones as their update, so **building it publishes it**.
+
+**Updates:** once when it connects after the app starts, then once a day while it stays connected, the app asks
+`http://update.nevatch/android/check` through the VPN. When the server's versionCode is higher, it downloads
+`/android/download` into its cache, checks the SHA-256, and shows **Install update** plus a notification. Tapping it
+installs through Android's `PackageInstaller`, which always asks the person to confirm (and the first time, to allow
+Nevatch to install apps). After the update, `InstallResult` connects the VPN again if it was on. See `Updates.java`.
 
 **Debug key and updates:** Android only installs an update over an existing app when both are signed with the same key.
 The debug key lives in `%USERPROFILE%\.android\debug.keystore` on the PC that builds. Build every version on
-that PC (or copy that file), or friends must uninstall the app before installing the new APK.
+that PC (or copy that file), or friends must uninstall the app before installing the new APK. Updates from the
+server fail with a message in that case.
 
 ### Updating Xray
 
@@ -61,10 +71,13 @@ asset and copied next to Xray's files when the VPN starts. `node server/setup.js
 2. Add a person at http://localhost:18088 and copy their key.
 3. Install and open the key in the app:
    ```bat
-   adb install -r android\dist\Nevatch-1.5.6.apk
+   adb install -r android\dist\Nevatch-<version>.apk
    adb shell "am start -a android.intent.action.VIEW -d 'vless://…paste the key…' com.nevatch.app"
    ```
 4. Tap **Connect** and accept Android's VPN prompt. The server's console shows the person as connected.
+5. To try an update: build again with a higher number in `VERSION` (that lands in `client\dist`), put `VERSION`
+   back, force-stop the app (`adb shell am force-stop com.nevatch.app`) and connect again. **Install update** shows
+   within seconds.
 
 ## Files
 
@@ -72,6 +85,7 @@ asset and copied next to Xray's files when the VPN starts. `node server/setup.js
 - `NevatchVpnService.java`: the VPN, Xray, the presence pings and the notification with its Disconnect button.
 - `MainActivity.java`: the one screen.
 - `Keys.java`: stores the one key and the Block ads setting in the app's private storage.
+- `Updates.java` and `InstallResult.java`: updates from the server (check, download, install, reconnect).
 
 ## Licenses
 

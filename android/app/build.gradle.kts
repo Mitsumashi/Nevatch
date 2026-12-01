@@ -2,9 +2,12 @@ plugins {
     id("com.android.application")
 }
 
-// One version for the app; the APK is named after it (dist/Nevatch-<version>.apk).
-val nevatchVersion = "1.5.6"
-val nevatchVersionCode = 4
+// The version comes from ../VERSION, like the Windows programs. versionCode is 1.5.7 -> 10507: it only ever goes up,
+// and the app updates itself when the server's APK has a higher one.
+val nevatchVersion = rootProject.layout.projectDirectory.file("../VERSION").asFile.readText().trim()
+val nevatchVersionCode = nevatchVersion.split(".").map { it.toInt() }.let { (major, minor, patch) ->
+    major * 10000 + minor * 100 + patch
+}
 
 android {
     namespace = "com.nevatch.app"
@@ -37,6 +40,13 @@ android {
     // The ad list for "Block ads" (made by server/setup.js, shared with the Windows app).
     sourceSets["main"].assets.srcDir("../../shared/adblock")
 
+    androidResources {
+        // libv2ray brings Xray's geoip.dat and geosite.dat (28 MB), which Nevatch never uses: its rules name sites
+        // and addresses directly, and ads.dat is its own. Leaving them out makes the APK about 8 MB smaller. (The rest is the default.)
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~" +
+            ":!geoip.dat:!geosite.dat:!geoip-only-cn-private.dat"
+    }
+
     packaging {
         // Xray's native library must be extracted to disk to be loaded on older Android versions.
         jniLibs { useLegacyPackaging = true }
@@ -51,10 +61,21 @@ dependencies {
     implementation("androidx.core:core:1.13.1") // the scanner needs it (it only declares it compileOnly)
 }
 
-// assembleDebug also copies the APK to android/dist/Nevatch-<version>.apk
+// assembleDebug also copies the APK to android/dist/Nevatch-<version>.apk, and to ../client/dist/Nevatch-Android.apk
+// with Nevatch-Android.json (its version) next to it: that's where the server offers it to the Android apps as their
+// update, so building it publishes it, like client\build.cmd does for Nevatch.exe.
+val apkFile = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
 val copyApk = tasks.register<Copy>("copyApk") {
-    from(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
+    from(apkFile)
     into(rootProject.layout.projectDirectory.dir("dist"))
     rename { "Nevatch-$nevatchVersion.apk" }
 }
-tasks.matching { it.name == "assembleDebug" }.configureEach { finalizedBy(copyApk) }
+val publishApk = tasks.register<Copy>("publishApk") {
+    val clientDist = rootProject.layout.projectDirectory.dir("../client/dist")
+    val info = "{\"version\": \"$nevatchVersion\", \"versionCode\": $nevatchVersionCode}\n"
+    from(apkFile)
+    into(clientDist)
+    rename { "Nevatch-Android.apk" }
+    doLast { clientDist.file("Nevatch-Android.json").asFile.writeText(info) }
+}
+tasks.matching { it.name == "assembleDebug" }.configureEach { finalizedBy(copyApk, publishApk) }

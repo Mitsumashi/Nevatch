@@ -60,11 +60,16 @@ public class NevatchVpnService extends VpnService {
         main.post(() -> { for (Runnable r : listeners) r.run(); });
     }
 
+    /** Something else the screen shows changed (an update is ready to install). */
+    static void changed() {
+        main.post(() -> { for (Runnable r : listeners) r.run(); });
+    }
+
     // The server answers http://update.nevatch/ping?id=... itself, through the VPN (server/server.js).
     // Nevatch pings once a second so the server's console knows who is online, and so the app knows the VPN works.
     private static final String PING_HOST = "update.nevatch";
     private static final int NOTIFICATION_ID = 1;
-    private static final String CHANNEL_ID = "vpn";
+    static final String CHANNEL_ID = "vpn";
     private static final long LOST_AFTER_MS = 10_000;
 
     private final Object lock = new Object();
@@ -183,7 +188,7 @@ public class NevatchVpnService extends VpnService {
             return;
         }
         Log.i(TAG, "Xray started for " + key.host + ":" + key.port);
-        pingLoop("id=" + android.net.Uri.encode(key.id) + Keys.deviceQuery(this), socksPort);
+        pingLoop("id=" + android.net.Uri.encode(key.id) + Keys.deviceQuery(this), socksPort, key.id);
     }
 
     /** Copies one of the app's assets into its files folder, where Xray looks for its data files. Small, so every time. */
@@ -206,7 +211,7 @@ public class NevatchVpnService extends VpnService {
 
     // ---------- presence pings ----------
 
-    private void pingLoop(String query, int socksPort) {
+    private void pingLoop(String query, int socksPort, String id) {
         Log.i(TAG, "presence ping: /ping?" + query.replaceFirst("^id=[^&]*", "id=…"));
         Socket s = null;
         long lastAnswer = 0, started = SystemClock.elapsedRealtime();
@@ -217,6 +222,8 @@ public class NevatchVpnService extends VpnService {
                 if (s == null) s = openTunnel(socksPort);
                 if (!ping(s, query)) { closeQuietly(s); s = null; }
                 lastAnswer = SystemClock.elapsedRealtime();
+                // Once after the app starts, then daily: does the server have a newer Nevatch for Android?
+                Updates.maybeCheck(this, socksPort, id);
                 if (state != State.ON && running) {
                     setState(State.ON, "");
                     updateNotification("Connected");
@@ -242,7 +249,7 @@ public class NevatchVpnService extends VpnService {
     }
 
     /** A SOCKS5 connection through Xray to update.nevatch:80, which the server answers itself. */
-    private static Socket openTunnel(int socksPort) throws IOException {
+    static Socket openTunnel(int socksPort) throws IOException {
         Socket s = new Socket();
         try {
             s.setTcpNoDelay(true);

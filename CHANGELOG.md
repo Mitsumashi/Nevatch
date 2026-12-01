@@ -1,7 +1,32 @@
 # Changelog
 
 The version lives in `VERSION`; both programs and the server read it from there. To release: raise it here and in
-`VERSION`, then run `release.cmd`. Updates reach everyone by file hash, so the number is for people, not the updater.
+`VERSION`, then run `release.cmd`. Nevatch.exe updates by file hash; the Android app by version (its versionCode
+comes from `VERSION`), so raise the number whenever the Android app changes.
+
+## Unreleased
+
+**Nevatch for Android**
+- Updates from your server, like on Windows: once when it connects after the app starts, then once a day while it
+  stays connected, the app asks the server for a newer version. If there is one it downloads it through the VPN,
+  checks it, and shows **Install update** (and a notification). One tap, Android asks to confirm, and the app is
+  replaced and connects again by itself. The first time, Android asks to allow Nevatch to install apps.
+  Phones on 1.5.6 or older don't have this yet: install this version by hand once.
+- The APK is about 8 MB smaller: it no longer carries Xray's geoip and geosite files, which Nevatch never used.
+
+**Nevatch**
+- Asks the server for an update when it starts and connects, then at most once a day, instead of on every
+  (re)connect and every 6 hours. A dropped connection that comes back no longer asks again.
+
+**Nevatch Server**
+- Offers the Android app as an update (`update.nevatch/android/check` and `/android/download`, from
+  `client/dist/Nevatch-Android.apk`). Both server packages (Windows and Docker/Podman) carry the APK, so the Windows
+  server download is about 40 MB bigger.
+
+**Building**
+- The Android build takes its version from `VERSION` (versionCode 1.5.7 → 10507) and copies the APK with its version
+  to `client/dist/`, where the server offers it: building it publishes it, like `client\build.cmd` for Nevatch.exe.
+  `release.cmd` builds it too and puts it in `release\<version>\`.
 
 ## 1.5.6 — 2026-12-01
 

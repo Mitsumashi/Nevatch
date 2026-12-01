@@ -1969,7 +1969,8 @@ namespace Nevatch
         int connection; // counts connects, so a check that finishes late knows whether it's still about this one
         DateTime lastAlive; // when the connection last proved it works
         bool checkingAlive;
-        DateTime lastUpdateCheck = DateTime.MinValue;
+        DateTime lastUpdateCheck = DateTime.MinValue; // when the server last answered an update check
+        static readonly TimeSpan UpdateCheckEvery = TimeSpan.FromHours(24);
         bool updating;
         bool poor; // connected, but the last seconds had lost answers or a high ping (orange)
         bool probing; // a reconnect try is checking whether the server answers at all, before starting Xray
@@ -2065,7 +2066,7 @@ namespace Nevatch
             lagPage.VisibleChanged += (s, e) => { if (lagPage.Visible) ShowLag(); };
             logPage.VisibleChanged += (s, e) => { if (logPage.Visible) logPage.SetLines(core.LogLines); };
             logTimer.Start();
-            updateTimer.Tick += (s, e) => { if (DateTime.Now - lastUpdateCheck > TimeSpan.FromHours(6)) CheckForUpdate(); };
+            updateTimer.Tick += (s, e) => { if (DateTime.Now - lastUpdateCheck > UpdateCheckEvery) CheckForUpdate(); };
             updateTimer.Start();
             aliveTimer.Tick += (s, e) => CheckAlive();
             aliveTimer.Start();
@@ -2405,9 +2406,9 @@ namespace Nevatch
                 Reconnected();
                 // The ping is shown live in the badge under this, so it isn't repeated here.
                 SetState(State.Connected, what + ".", false);
-                // Every connect asks the server whether it has a newer Nevatch, so a new server build reaches
-                // everyone the next time they connect.
-                CheckForUpdate();
+                // The first connect after Nevatch starts asks the server whether it has a newer Nevatch; after that
+                // at most once a day (the timer covers long connections), not on every reconnect.
+                if (DateTime.Now - lastUpdateCheck > UpdateCheckEvery) CheckForUpdate();
             }
             catch (Exception ex)
             {
@@ -2660,7 +2661,6 @@ namespace Nevatch
             Server server = ServerList.Current();
             if (updating || state != State.Connected || server == null) return;
             updating = true;
-            lastUpdateCheck = DateTime.Now;
             int port = core.HttpPort;
             string id = server.Key.Id;
             bool downloading = false;
@@ -2677,6 +2677,8 @@ namespace Nevatch
                         if (state == State.Connected) SetState(State.Connected, "Downloading the new Nevatch from your server…", false);
                     }));
                 }));
+                // Counts as checked only once the server answered, so a failed try is repeated on the next connect.
+                lastUpdateCheck = DateTime.Now;
                 if (exe == null) return;
                 core.Note("The new Nevatch is downloaded. Installing it and reconnecting.");
                 if (state == State.Connected) SetState(State.Connected, "Installing the new Nevatch and reconnecting…", false);
