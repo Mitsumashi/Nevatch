@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nevatch Console</title>
+<style>
+  :root {
+    --bg: #f4f6fb; --bg-glow: rgba(99, 132, 255, .16); --card: #ffffff; --text: #18203a; --muted: #6b7489; --line: #e4e8f0;
+    --accent: #4f6ef7; --accent-2: #7c5cff; --accent-text: #ffffff; --accent-soft: #eef1ff;
+    --ok: #16a34a; --ok-bg: #e7f7ed; --warn: #c2700a; --warn-bg: #fff4e0;
+    --bad: #dc2626; --bad-bg: #fdecec; --field: #f8f9fc; --code: #f0f2f8;
+    --shadow: 0 1px 2px rgba(20, 30, 60, .05), 0 8px 24px -12px rgba(20, 30, 60, .14);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0e16; --bg-glow: rgba(91, 120, 255, .14); --card: #131826; --text: #e7eaf3; --muted: #9099ae; --line: #232a3b;
+      --accent: #6d8bff; --accent-2: #9a7bff; --accent-text: #ffffff; --accent-soft: #1b2340;
+      --ok: #4ade80; --ok-bg: #11291c; --warn: #fbbf24; --warn-bg: #2b2210;
+      --bad: #f87171; --bad-bg: #2e1515; --field: #0e1220; --code: #0e1220;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px -14px rgba(0, 0, 0, .6);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--text); font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: radial-gradient(1100px 520px at 50% -180px, var(--bg-glow), transparent 70%) no-repeat, var(--bg);
+  }
+  [hidden] { display: none !important; }
+  h1 { font-size: 21px; margin: 0; letter-spacing: -0.02em; font-weight: 700; }
+  h2 { font-size: 16.5px; margin: 0 0 16px; display: flex; align-items: center; gap: 10px; letter-spacing: -0.01em; }
+  h2 .ico {
+    width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  h2 .ico svg { width: 17px; height: 17px; }
+  small, .muted { color: var(--muted); }
+  button, .btn {
+    font: inherit; font-size: 14px; font-weight: 600; border: 1px solid transparent; border-radius: 10px; padding: 8px 16px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-text); cursor: pointer;
+    text-decoration: none; display: inline-block; white-space: nowrap;
+    box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--accent) 60%, transparent);
+    transition: transform .12s ease, box-shadow .15s ease, filter .15s ease, background-color .15s ease;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.07); transform: translateY(-1px); }
+  button:active:not(:disabled) { transform: translateY(0); }
+  button.ghost, .btn.ghost, button.danger { background: var(--card); color: var(--text); border-color: var(--line); box-shadow: none; }
+  button.ghost:hover:not(:disabled) { background: var(--code); filter: none; }
+  button.danger { color: var(--bad); }
+  button.danger:hover:not(:disabled) { background: var(--bad-bg); border-color: transparent; filter: none; }
+  button:disabled { opacity: .5; cursor: default; box-shadow: none; }
+  input {
+    font: inherit; width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--field); color: var(--text); transition: border-color .15s, box-shadow .15s;
+  }
+  input:disabled { opacity: .6; }
+  input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+  button:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 16px 48px; }
+  header { display: flex; align-items: center; gap: 10px; padding: 22px 0 20px; flex-wrap: wrap; }
+  header .spacer { flex: 1; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; color: #fff; flex: none;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  .logo svg { width: 21px; height: 21px; }
+  header h1 { margin-right: 6px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; margin-bottom: 18px; box-shadow: var(--shadow); }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .pill { font-size: 13px; padding: 4px 11px; border-radius: 999px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.ok::before { animation: pulse 2s ease-in-out infinite; }
+  .pill.bad { background: var(--bad-bg); color: var(--bad); }
+  .pill.idle { background: var(--code); color: var(--muted); }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 50%, transparent); } 50% { box-shadow: 0 0 0 4px transparent; } }
+
+  .center { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+  .login { width: 100%; max-width: 360px; text-align: center; padding: 30px 26px 22px; }
+  .login .logo { width: 56px; height: 56px; border-radius: 17px; margin: 0 auto 14px; }
+  .login .logo svg { width: 30px; height: 30px; }
+  .login h1 { margin-bottom: 4px; font-size: 23px; }
+  .login input { margin: 18px 0 12px; text-align: left; }
+  .login button { width: 100%; padding: 10px 16px; }
+  .err { color: var(--bad); min-height: 1.4em; margin: 10px 0 0; font-size: 14px; }
+
+  .checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .checklist li { display: flex; gap: 12px; align-items: flex-start; padding: 8px 10px; border-radius: 12px; }
+  .checklist li:has(.mark.todo) { background: var(--warn-bg); }
+  .mark { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+  .mark.ok { background: var(--ok-bg); color: var(--ok); }
+  .mark.todo { background: var(--warn); color: var(--card); }
+  .mark.info { background: var(--accent-soft); color: var(--accent); font-family: Georgia, serif; font-style: italic; }
+  code { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 12.5px; font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; }
+
+  .people { display: grid; gap: 10px; margin-top: 16px; }
+  .person {
+    border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+    transition: border-color .2s, background-color .2s;
+  }
+  .person:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+  .person .who { flex: 1 1 220px; min-width: 0; display: flex; gap: 12px; align-items: center; }
+  .person .who > div { min-width: 0; }
+  .avatar {
+    position: relative; flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+    font-weight: 700; font-size: 16px; color: #fff;
+    background: linear-gradient(135deg, hsl(var(--h, 230) 75% 62%), hsl(calc(var(--h, 230) + 35) 70% 50%));
+  }
+  .avatar::after {
+    content: ""; position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%;
+    background: var(--muted); border: 2.5px solid var(--card);
+  }
+  .person.on .avatar::after { background: var(--ok); }
+  .person .name { font-weight: 650; font-size: 15.5px; }
+  .person .meta { font-size: 13px; color: var(--muted); }
+  .person .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); vertical-align: 1px; flex: none; }
+  .dot.on { background: var(--ok); }
+  .person.on { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); background: color-mix(in srgb, var(--ok-bg) 45%, var(--card)); }
+  .person.on .state { color: var(--ok); font-weight: 600; }
+  .person.off .avatar { filter: grayscale(1); opacity: .6; }
+  .person.off .name { color: var(--muted); text-decoration: line-through; }
+  .empty { color: var(--muted); padding: 18px; text-align: center; border: 1.5px dashed var(--line); border-radius: 14px; }
+
+  .settings { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: end; }
+  .settings label { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }
+  .settings label small { font-weight: 400; }
+  .settings label input { margin-top: 4px; }
+  .settings .full { grid-column: 1 / -1; }
+  .settings .full.row { gap: 12px; flex-wrap: wrap; padding-top: 4px; }
+
+  .lag { display: grid; gap: 10px; }
+  .lagrow { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: grid; gap: 8px; }
+  .lagrow .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .lagrow .name { font-weight: 600; }
+  .legend b { color: var(--text); margin-left: 4px; }
+  .lagrow svg { width: 100%; height: 60px; display: block; background: var(--code); border-radius: 10px; }
+  .legend { font-size: 12px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+  .key { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 5px; }
+  .verdict { font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--code); color: var(--muted); }
+  .verdict.ok { color: var(--ok); background: var(--ok-bg); }
+  .verdict.bad { color: var(--warn); background: var(--warn-bg); }
+
+  details summary { cursor: pointer; list-style: none; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary h2 { margin: 0; }
+  details summary h2::after { content: "\25B8"; margin-left: auto; color: var(--muted); font-size: 14px; transition: transform .2s; }
+  details[open] summary h2::after { transform: rotate(90deg); }
+  pre { background: var(--code); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font: 12.5px/1.55 "Cascadia Mono", Consolas, ui-monospace, monospace; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-all; margin: 16px 0 0; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+    padding: 10px 18px; border-radius: 999px; font-size: 14px; font-weight: 500; max-width: calc(100% - 32px);
+    box-shadow: 0 10px 30px -8px rgba(0, 0, 0, .35); animation: toast-in .25s ease-out;
+  }
+  @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+  @media (max-width: 560px) { .person .actions { width: 100%; } .card { padding: 18px 16px; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  button.link { background: none; border: 0; padding: 0; color: var(--accent); font-size: inherit; font-weight: 500; cursor: pointer; box-shadow: none; }
+  button.link:hover:not(:disabled) { transform: none; filter: none; text-decoration: underline; }
+  .devices { list-style: none; margin: 2px 0 0; padding: 12px 0 0 52px; border-top: 1px solid var(--line); width: 100%; display: grid; gap: 8px; }
+  .devices li { display: flex; gap: 10px; align-items: baseline; }
+  .devices .dname { font-size: 14px; font-weight: 600; }
+</style>
+</head>
+<body>
+
+<div id="loginView" class="center" hidden>
+  <form id="loginForm" class="card login">
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+    <h1>Welcome back</h1>
+    <div class="muted">Enter the console password to manage Nevatch</div>
+    <input type="password" id="password" autocomplete="current-password" required>
+    <button>Log in</button>
+    <p id="loginError" class="err"></p>
+  </form>
+</div>
+
+<div id="appView" class="wrap" hidden>
+  <header>
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+    <h1>Nevatch</h1>
+    <span id="statusPill" class="pill"></span>
+    <span id="connectedPill" class="pill"></span>
+    <span class="spacer"></span>
+    <button id="logout" class="ghost">Log out</button>
+  </header>
+
+  <section class="card">
+    <h2><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span>Setup checklist</h2>
+    <ul id="checklist" class="checklist"></ul>
+  </section>
+
+  <section class="card">
+    <h2><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.6 2.6 3 5.2"/></svg></span>People</h2>
+    <form id="addForm" class="row">
+      <input id="newName" placeholder="Name, e.g. Ivan" maxlength="40" required>
+      <button>Add person</button>
+    </form>
+    <div id="people" class="people"></div>
+  </section>
+
+  <section class="card">
+    <h2><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span>Lag</h2>
+    <div id="lag" class="lag"></div>
+  </section>
+
+  <section class="card">
+    <h2><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></span>Server settings</h2>
+    <form id="settingsForm" class="settings">
+      <label class="full">Public address
+        <small>Your home's internet IP, or a dynamic DNS name like myhome.duckdns.org</small>
+        <span class="row"><input id="publicHost" placeholder="e.g. 85.123.45.67"><button type="button" id="detect" class="ghost">Detect</button></span>
+      </label>
+      <label>Port
+        <small>Forward this TCP port on your router</small>
+        <input id="port" type="number" min="1" max="65535">
+      </label>
+      <label>Camouflage site
+        <small>Connections look like visits to this site</small>
+        <input id="sni">
+      </label>
+      <label>Download limit per person
+        <small>Mbit/s; 0 = no limit</small>
+        <input id="downLimit" type="number" min="0" max="10000" step="0.1">
+      </label>
+      <label>Upload limit per person
+        <small>Mbit/s; 0 = no limit</small>
+        <input id="upLimit" type="number" min="0" max="10000" step="0.1">
+      </label>
+      <div class="full row"><button>Save</button><span class="muted">Changing port or camouflage site means everyone needs a new key.</span></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary><h2><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>Server log</h2></summary>
+      <pre id="log"></pre>
+      <p><button id="restart" class="ghost">Restart Xray</button></p>
+    </details>
+  </section>
+</div>
+
+<script>
+const $ = sel => document.querySelector(sel);
+let status = null;
+let settingsLoaded = false;
+let pollTimer = null;
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else if (k in node) node[k] = v;
+    else node.setAttribute(k, v);
+  }
+  node.append(...children.filter(c => c != null && c !== false));
+  return node;
+}
+
+function toast(text) {
+  const t = el('div', { className: 'toast', role: 'status' }, text);
+  document.body.append(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401 && url !== '/api/login') { showLogin(); throw new Error('Please log in'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function bytes(n) {
+  if (!n) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  return `${(n / 1024 ** i).toFixed(i > 1 ? 1 : 0)} ${units[i]}`;
+}
+
+function ago(iso) {
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (s < 90) return 'a minute ago';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} days ago`;
+}
+
+function connectedFor(iso) {
+  const m = Math.floor((Date.now() - Date.parse(iso)) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `for ${m} min` : `for ${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  // The console is usually opened over plain http on the home network, where the clipboard API is blocked.
+  const ta = el('textarea', { value: text });
+  ta.style.cssText = 'position:fixed;opacity:0';
+  document.body.append(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  ta.remove();
+  return ok;
+}
+
+function showLogin() {
+  clearInterval(pollTimer);
+  $('#appView').hidden = true;
+  $('#loginView').hidden = false;
+  $('#password').focus();
+}
+
+async function showApp() {
+  $('#loginView').hidden = true;
+  $('#appView').hidden = false;
+  settingsLoaded = false;
+  await refresh();
+  clearInterval(pollTimer);
+  pollTimer = setInterval(() => refresh().catch(() => {}), 5000);
+}
+
+async function refresh() {
+  render(await api('GET', '/api/status'));
+}
+
+function render(s) {
+  status = s;
+  const pill = $('#statusPill');
+  pill.className = `pill ${s.xray.running ? 'ok' : 'bad'}`;
+  pill.textContent = s.xray.running ? 'Running' : 'Stopped';
+  pill.title = (s.version ? `Nevatch Server ${s.version}` : 'Nevatch Server') + (s.xray.version ? ` · ${s.xray.version}` : '');
+  // Without a password there's no session to end.
+  $('#logout').hidden = s.consoleAccess === 'open';
+  const on = s.users.filter(u => u.connected);
+  const people = $('#connectedPill');
+  people.className = `pill ${on.length ? 'ok' : 'idle'}`;
+  people.textContent = on.length ? `${on.length} connected` : 'Nobody connected';
+  people.title = on.map(u => u.name).join(', ');
+
+  renderChecklist(s);
+  renderPeople(s);
+  renderLag(s);
+
+  if (!settingsLoaded) {
+    $('#publicHost').value = s.settings.publicHost;
+    $('#port').value = s.settings.port;
+    // Under Docker the port is set by VPN_PORT and has to match the published port.
+    $('#port').disabled = !!s.portFixed;
+    if (s.portFixed) $('#port').title = 'Set by VPN_PORT in Docker';
+    $('#sni').value = s.settings.sni;
+    $('#downLimit').value = s.settings.downLimit;
+    $('#upLimit').value = s.settings.upLimit;
+    settingsLoaded = true;
+  }
+
+  const pre = $('#log');
+  const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+  pre.textContent = s.logs.join('\n') || 'Nothing logged yet.';
+  if (atBottom) pre.scrollTop = pre.scrollHeight;
+}
+
+function renderChecklist(s) {
+  const port = s.settings.port;
+  const ip = s.localIps[0] || 'this PC';
+  const item = (state, ...content) =>
+    el('li', {}, el('span', { className: `mark ${state}` }, state === 'ok' ? '✓' : state === 'todo' ? '!' : 'i'), el('div', {}, ...content));
+  $('#checklist').replaceChildren(
+    s.xray.installed
+      ? item(s.xray.running ? 'ok' : 'todo', s.xray.running ? `Xray is running (${s.xray.version || 'version unknown'})` : 'Xray is not running — check the server log below')
+      : item('todo', 'Xray is not installed — run ', el('code', {}, 'node setup.js')),
+    s.settings.publicHost
+      ? item('ok', 'Public address: ', el('code', {}, s.settings.publicHost))
+      : item('todo', 'Set your public address in Server settings (use Detect)'),
+    item('info', 'Router: forward ', el('strong', {}, `TCP port ${port}`), ' to ', el('code', {}, ip),
+      el('br'), el('small', {}, 'Give this PC a fixed local IP in the router (DHCP reservation) so the rule keeps working.')),
+    item('info', 'Windows Firewall: right-click ', el('code', {}, 'allow-firewall.cmd'), ' → Run as administrator',
+      el('br'), el('small', {}, 'Only needed once, and again if you change the port.')),
+    item(s.packageReady ? 'ok' : 'todo', s.packageReady ? 'Nevatch.exe is built, so your friends get updates' : 'Nevatch.exe is not built yet — run node setup.js'),
+  );
+}
+
+function renderPeople(s) {
+  const list = $('#people');
+  if (!s.users.length) {
+    list.replaceChildren(el('div', { className: 'empty' }, '👋 No one here yet. Add a friend above, then copy their key and send it to them.'));
+    return;
+  }
+  list.replaceChildren(...s.users.map(u => {
+    const state = !u.enabled ? 'Disabled'
+      : u.connected ? `Connected ${connectedFor(u.connectedSince)}`
+      : u.lastActive ? `Not connected · last active ${ago(u.lastActive)}`
+      : 'Never connected';
+    const noHost = !s.settings.publicHost;
+    const devices = u.devices || [];
+    const live = devices.filter(d => d.connected).length + (u.otherApp ? 1 : 0);
+    const open = openDevices.has(u.id);
+    const count = !u.enabled || (!devices.length && !u.otherApp) ? null
+      : live ? `${live}${u.otherApp ? '+' : ''} device${live === 1 && !u.otherApp ? '' : 's'} connected`
+      : `${devices.length} device${devices.length === 1 ? '' : 's'}`;
+    return el('div', { className: `person${u.enabled ? '' : ' off'}${u.connected ? ' on' : ''}` },
+      el('div', { className: 'who' },
+        avatar(u.name),
+        el('div', {},
+        el('div', { className: 'name' }, u.name),
+        el('div', { className: 'meta' }, el('span', { className: 'state' }, state), ` · ↓ ${bytes(u.down)} · ↑ ${bytes(u.up)}`,
+          count && ' · ',
+          count && el('button', {
+            className: 'link', 'aria-expanded': String(open),
+            onclick: () => { open ? openDevices.delete(u.id) : openDevices.add(u.id); renderPeople(s); },
+          }, `${count} ${open ? '▾' : '▸'}`)))),
+      el('div', { className: 'actions' },
+        el('button', {
+          disabled: noHost, title: 'For phone apps like Hiddify, or to paste into Nevatch',
+          onclick: async () => toast((await copyText(u.link)) ? `Key for ${u.name} copied` : 'Could not copy'),
+        }, 'Copy key'),
+        el('button', {
+          className: 'ghost',
+          onclick: () => act(api('POST', `/api/users/${u.id}`, { enabled: !u.enabled }), u.enabled ? `${u.name} disabled` : `${u.name} enabled`),
+        }, u.enabled ? 'Disable' : 'Enable'),
+        el('button', {
+          className: 'danger',
+          onclick: () => confirm(`Remove ${u.name}? Their key stops working immediately.`) &&
+            act(api('DELETE', `/api/users/${u.id}`), `${u.name} removed`),
+        }, 'Remove')),
+      count && open && deviceList(devices, u.otherApp));
+  }));
+}
+
+// A round badge with the first letter; the colour comes from the name, so each person keeps theirs.
+function avatar(name) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)) % 360;
+  return el('span', { className: 'avatar', 'aria-hidden': 'true', style: `--h:${h}` }, [...name.trim()][0]?.toUpperCase() || '?');
+}
+
+const openDevices = new Set(); // people whose device list is open; kept while the list re-renders
+
+function deviceList(devices, otherApp) {
+  const row = (on, name, detail) => el('li', {},
+    el('span', { className: `dot${on ? ' on' : ''}` }),
+    el('div', {}, el('div', { className: 'dname' }, name), el('div', { className: 'meta' }, detail)));
+  return el('ul', { className: 'devices' },
+    ...devices.map(d => row(d.connected, d.name,
+      [d.os, d.app, d.connected ? `connected ${connectedFor(d.connectedSince)}` : `last seen ${ago(d.lastSeen || d.firstSeen)}`]
+        .filter(Boolean).join(' · '))),
+    otherApp && row(true, 'Another app', 'v2rayNG, Hiddify or similar: they don\'t say which device, or how many'));
+}
+
+// ---------- lag ----------
+// Round trips in ms, oldest first; -1 = no answer. "spike" is how far above usual counts as a lag spike.
+function lagStats(list, spike) {
+  const ok = list.filter(v => v >= 0).sort((a, b) => a - b);
+  const usual = ok.length ? ok[Math.floor(ok.length / 2)] : 0;
+  return {
+    n: list.length, usual, worst: ok.length ? ok[ok.length - 1] : 0,
+    lost: list.length - ok.length, spikes: list.filter(v => v > usual + spike).length, answers: ok.length > 0,
+  };
+}
+
+// Lines side by side, newest on the right; red marks on top where nothing came back.
+function spark(series, slots) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const top = Math.max(0, ...series.flatMap(s => s.values));
+  const scale = [50, 100, 200, 300, 500, 1000, 2000, 3000].find(s => top <= s) || 3000;
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${slots - 1} 100`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  const title = document.createElementNS(NS, 'title');
+  title.textContent = `Last 2 minutes; the top of the graph is ${scale} ms`;
+  svg.append(title);
+  for (const s of series) {
+    const x0 = slots - s.values.length;
+    let points = [];
+    const flush = () => {
+      if (points.length > 1) {
+        const line = document.createElementNS(NS, 'polyline');
+        line.setAttribute('points', points.join(' '));
+        line.setAttribute('fill', 'none');
+        line.setAttribute('stroke', s.color);
+        line.setAttribute('stroke-width', s.width);
+        line.setAttribute('vector-effect', 'non-scaling-stroke');
+        svg.append(line);
+      }
+      points = [];
+    };
+    s.values.forEach((v, i) => {
+      if (v < 0) {
+        flush();
+        if (s.markLost) {
+          const mark = document.createElementNS(NS, 'rect');
+          Object.entries({ x: x0 + i - 0.4, y: 0, width: 0.8, height: 22, fill: 'var(--bad)' }).forEach(([k, val]) => mark.setAttribute(k, val));
+          svg.append(mark);
+        }
+        return;
+      }
+      points.push(`${x0 + i},${(100 - Math.min(v, scale) / scale * 96).toFixed(1)}`);
+    });
+    flush();
+  }
+  return svg;
+}
+
+// The newest value of a line: "12 ms", "no answer", or "–" before anything came in.
+const lagNow = list => !list.length ? '–' : list[list.length - 1] >= 0 ? `${list[list.length - 1]} ms` : 'no answer';
+
+// A name with what it means, the graph, and each line's latest value.
+function lagRow(name, svg, legend, verdict) {
+  return el('div', { className: 'lagrow' },
+    el('div', { className: 'head' }, el('span', { className: 'name' }, name), el('span', { className: `verdict ${verdict[0]}` }, verdict[1])),
+    svg,
+    el('div', { className: 'legend' }, ...legend.map(([color, text, list]) =>
+      el('span', {}, el('span', { className: 'key', style: `background:${color}` }), text, el('b', {}, lagNow(list))))));
+}
+
+function renderLag(s) {
+  const lag = s.lag || { self: { router: [], internet: [] }, people: {} };
+  const blue = 'var(--accent)', gray = 'var(--muted)';
+
+  // This PC: a home router normally answers in a few ms, so anything slower is this PC's own connection (Wi-Fi).
+  const router = lagStats(lag.self.router, 100), internet = lagStats(lag.self.internet, 150);
+  const selfBad = router.n >= 5 && (router.usual > 20 || router.spikes >= 3 || router.lost > 2);
+  const selfVerdict = router.n < 5 ? ['', 'Measuring…']
+    : !lag.self.gateway ? ['', 'Router not found, so only the internet is checked.']
+    : selfBad ? ['bad', 'Slow Wi-Fi on this PC. A network cable fixes it.']
+    : internet.usual > 80 || internet.lost > 2 ? ['bad', 'Your internet is slow right now. Something big downloading?']
+    : ['ok', 'All good.'];
+  const rows = [lagRow('This PC (the server)',
+    spark([{ values: lag.self.internet, color: gray, width: 1.5 }, { values: lag.self.router, color: blue, width: 2.5, markLost: true }], 60),
+    [[blue, 'Router', lag.self.router], [gray, 'Internet', lag.self.internet]], selfVerdict)];
+
+  const names = new Map(s.users.map(u => [u.id, u.name]));
+  for (const [id, p] of Object.entries(lag.people)) {
+    const vpn = lagStats(p.vpn, 200), direct = lagStats(p.direct, 200);
+    // Yandex is close to anyone in Russia, so even a steady 150 ms without the VPN means their connection is slow.
+    const ownLags = direct.answers && (direct.usual > 150 || direct.lost > 2 || direct.spikes >= 3);
+    const vpnLags = vpn.lost > 1 || vpn.spikes >= 3;
+    const verdict = vpn.n < 10 ? ['', 'Measuring…']
+      : ownLags ? ['bad', 'Their own internet is slow, even without the VPN.']
+      : vpnLags && selfBad ? ['bad', 'Lagging. This PC’s connection is slow too: fix that first.']
+      : vpnLags ? ['bad', 'Lagging between you. Try a lower download limit.']
+      : vpn.usual > 300 ? ['bad', 'Steady, but slow. Fine for browsing.']
+      : ['ok', 'All good.'];
+    rows.push(lagRow(names.get(id) || 'Someone',
+      spark([{ values: p.direct, color: gray, width: 1.5 }, { values: p.vpn, color: blue, width: 2.5, markLost: true }], 120),
+      [[blue, 'VPN', p.vpn], [gray, 'Without VPN', p.direct]], verdict));
+  }
+  if (!Object.keys(lag.people).length) {
+    rows.push(el('div', { className: 'empty' }, 'Each person’s lag shows up here while they’re connected.'));
+  }
+  $('#lag').replaceChildren(...rows);
+}
+
+async function act(promise, message) {
+  try {
+    render(await promise);
+    if (message) toast(message);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+$('#loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('#loginError').textContent = '';
+  try {
+    await api('POST', '/api/login', { password: $('#password').value });
+    $('#password').value = '';
+    await showApp();
+  } catch (err) {
+    $('#loginError').textContent = err.message;
+  }
+});
+
+$('#logout').addEventListener('click', async () => {
+  await api('POST', '/api/logout', {}).catch(() => {});
+  showLogin();
+});
+
+$('#addForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('#newName').value;
+  await act(api('POST', '/api/users', { name }), `${name.trim()} added`);
+  $('#newName').value = '';
+});
+
+$('#settingsForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  await act(api('POST', '/api/settings', {
+    publicHost: $('#publicHost').value,
+    port: Number($('#port').value),
+    sni: $('#sni').value,
+    downLimit: Number($('#downLimit').value || 0),
+    upLimit: Number($('#upLimit').value || 0),
+  }), 'Settings saved');
+});
+
+$('#detect').addEventListener('click', async () => {
+  try {
+    const { ip } = await api('POST', '/api/detect-ip', {});
+    $('#publicHost').value = ip;
+    toast('Detected — press Save to keep it');
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+$('#restart').addEventListener('click', () => act(api('POST', '/api/restart', {}), 'Xray restarted'));
+
+showApp().catch(() => showLogin());
+</script>
+</body>
+</html>
